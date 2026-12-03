@@ -1,0 +1,2 @@
+{ "name": "galactic-fortune", "version": "1.0.0", "description": "Galactic Fortune: classroom maths strategy game", "main": "server.js",
+  "scripts": { "start": "node server.js", "test": "node test-engine.js" }, "engines": { "node": ">=18" }, "license": "UNLICENSED", "private": true }

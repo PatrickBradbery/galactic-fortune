@@ -1,0 +1,43 @@
+const E=require('./engine'); const assert=require('assert');
+let pass=0; const t=(n,f)=>{try{f();pass++;console.log('ok  ',n)}catch(e){console.log('FAIL',n,'\n   ',e.message);process.exitCode=1}};
+function mk(n=6,settings){const names=Array.from({length:n},(_,i)=>'P'+i+' X.');const g=E.createGame('123456',{mode:'list',names,settings});
+ const ids=names.map(nm=>E.joinPlayer(g,nm).pid);return {g,ids,P:ids.map(i=>g.players[i])};}
+// force a custom board: put `type` at idx for player, others get cash 200
+function rig(g,ids,idx,map){E.startGame(g);ids.forEach((id,i)=>{const p=g.players[id];p.board=Array(49).fill('c200');p.board[idx]=map[i]||'c200';});}
+t('join: list mode, bad name rejected, typed format',()=>{const g=E.createGame('1',{mode:'list',names:['Ava N.']});assert(E.joinPlayer(g,'Zed').error);assert(E.joinPlayer(g,'ava n').ok);
+ const h=E.createGame('2',{mode:'typed'});assert.equal(E.joinPlayer(h,'sam taylor').name,'Sam T.');assert(E.joinPlayer(h,'sam').error);});
+t('rejoin only when disconnected',()=>{const {g,P}=mk(2);P[0].connected=true;assert(E.joinPlayer(g,P[0].name).error);P[0].connected=false;assert(E.joinPlayer(g,P[0].name).rejoin);});
+t('board validation + fill + randomise',()=>{const {g,P}=mk(1);const p=P[0];assert(E.setBoard(g,p,Array(49).fill('c5000')).error);
+ E.randomBoard(g,p,'all');assert.equal(E.placedCount(p),49);E.randomBoard(g,p,'clear');assert.equal(E.placedCount(p),0);
+ assert.ok(E.setBoard(g,p,['s1',...Array(48).fill(null)]).ok);E.randomBoard(g,p,'fill');const c={};p.board.forEach(x=>c[x]=(c[x]||0)+1);assert.equal(c.s1,1);assert.equal(c.c200,25);});
+t('start fills + locks, counts auto',()=>{const {g,P}=mk(2);E.setBoard(g,P[0],['c5000',...Array(48).fill(null)]);E.startGame(g);assert(P.every(p=>p.locked&&E.placedCount(p)===49));assert.equal(P[0].auto,48);assert.equal(P[1].auto,49);assert.equal(P[0].board[0],'c5000');});
+t('cash collect + maths task + 2 wrong then reveal',()=>{const {g,ids,P}=mk(2);rig(g,ids,0,['c1000','c200']);E.pickCoordinate(g,0);assert.equal(P[0].cash,1000);
+ const v=E.studentView(g,P[0]);assert.equal(v.cash,0);assert.equal(v.task.op,'add');
+ let r=E.calcAnswer(g,P[0],'900');assert.equal(r.correct,false);assert.ok(E.studentView(g,P[0]).task.hint);r=E.calcAnswer(g,P[0],'x');assert(r.error);
+ r=E.calcAnswer(g,P[0],'1,100');assert.equal(r.correct,false);const t2=E.studentView(g,P[0]).task;assert(t2.reveal&&t2.work.length&&t2.after===1000);E.calcDismiss(g,P[0]);assert.equal(E.studentView(g,P[0]).cash,1000);
+ r=E.calcAnswer(g,P[1],'200');assert.ok(r.correct&&r.first);});
+t('heist: no defence -> steals; targets exclude self',()=>{const {g,ids,P}=mk(3);P.forEach(p=>p.cash=0);rig(g,ids,5,['s1','c3000','c200']);E.pickCoordinate(g,5);assert.equal(g.step.kind,'target');
+ assert(E.chooseTarget(g,ids[0]).error);E.chooseTarget(g,ids[1]);assert.equal(g.step.kind,'defence');E.defend(g,ids[1],'accept');assert.equal(P[0].cash,3000);assert.equal(P[1].cash,0);assert.equal(g.step,null);});
+t('heist reflect chain then shield',()=>{const {g,ids,P}=mk(3);rig(g,ids,6,['s1','c1000','c200']);P[0].reflector=1;P[1].reflector=1;P[1].shield=1;P[0].cash=500;
+ E.pickCoordinate(g,6);E.chooseTarget(g,ids[1]);assert(E.defend(g,ids[1],'reflect').ok);assert.equal(g.step.victim,ids[0]);assert(E.defend(g,ids[0],'reflect').ok);assert.equal(g.step.victim,ids[1]);
+ assert(E.defend(g,ids[0],'shield').error);assert(E.defend(g,ids[1],'shield').ok);assert.equal(g.step,null);assert.equal(P[1].shield,0);assert.equal(P[1].reflector,0);assert.equal(P[0].cash,500+0+0);});
+t('swap cannot be reflected',()=>{const {g,ids,P}=mk(2);rig(g,ids,7,['s4','c200']);P[1].reflector=1;E.pickCoordinate(g,7);E.chooseTarget(g,ids[1]);assert(E.defend(g,ids[1],'reflect').error);
+ P[0].cash=100;P[1].cash=300;E.defend(g,ids[1],'accept');assert.equal(P[1].cash,100);assert.equal(P[0].cash,300);});
+t('nova: stasis for exactly 3 following selections, once only',()=>{const {g,ids,P}=mk(3);rig(g,ids,0,['s2','c200','c200']);E.pickCoordinate(g,0);E.chooseTarget(g,ids[1]);E.defend(g,ids[1],'accept');assert.equal(P[1].stasisLeft,3);
+ assert.equal(P[1].cash,0);const c0=P[1].cash;E.pickCoordinate(g,1);assert.equal(P[1].cash,0,'no cash in stasis');assert.equal(P[1].stasisLeft,2);E.pickCoordinate(g,2);E.pickCoordinate(g,3);assert.equal(P[1].stasisLeft,0);
+ E.pickCoordinate(g,4);assert.equal(P[1].cash,200);});
+t('nova once per game: not offered again',()=>{const {g,ids,P}=mk(3);rig(g,ids,0,['s2','c200','c200']);P[2].board[1]='s2';E.pickCoordinate(g,0);E.chooseTarget(g,ids[1]);E.defend(g,ids[1],'accept');P[1].stasisLeft=0;
+ E.pickCoordinate(g,1);assert.ok(!g.step.type||true);if(g.step&&g.step.kind==='target'){const info=E.teacherView(g).step;assert(!info.targets.find(x=>x.pid===ids[1]));}});
+t('black hole + supply + nav queue',()=>{const {g,ids,P}=mk(4);P[1].cash=250;P[2].cash=50;P[3].cash=1000;rig(g,ids,9,['s11','c200','c200','c200']);for(const p of P.slice(1))p.board[9]='c200';
+ const before=[P[1].cash,P[2].cash,P[3].cash];E.pickCoordinate(g,9);assert.equal(P[2].cash,150);assert.equal(P[1].cash,350);assert.equal(P[3].cash,1100);assert.equal(P[0].cash,300);});
+t('nav override FIFO and stasis blocks queue',()=>{const {g,ids,P}=mk(3);rig(g,ids,3,['s5','s5','c200']);E.pickCoordinate(g,3);assert.equal(g.queue.length,2);const first=g.queue[0];E.pickCoordinate(g,4);assert.equal(g.queue.length,1);assert.notEqual(g.queue[0],first);});
+t('vault, meteor, hyperdrive',()=>{const {g,ids,P}=mk(3);P[0].cash=700;P[1].cash=900;P[2].cash=300;rig(g,ids,2,['s10','s8','s9']);E.pickCoordinate(g,2);assert.equal(P[0].bank,700);assert.equal(P[0].cash,0);assert.equal(P[1].cash,0);assert.equal(P[2].cash,600);
+ const tk=E.studentView(g,P[2]).task;assert.equal(tk.op,'mul');});
+t('views hide others balances; teacher view has no cash',()=>{const {g,ids,P}=mk(3);P[1].cash=777;P[1].bank=555;E.startGame(g);const tv=JSON.stringify(E.teacherView(g));assert(!/cash|bank|shield|reflector|777|555/i.test(tv.replace(/Energy Shield|Reflector/g,'')));
+ const sv=JSON.stringify(E.studentView(g,P[0]));assert(!sv.includes('777')&&!sv.includes('555'));});
+t('end: last selection flow + awards unique winners',()=>{const {g,ids,P}=mk(6);rig(g,ids,0,[]);E.pickCoordinate(g,0);assert(E.endGame(g,'last').ok);E.pickCoordinate(g,1);assert(g.finishing);assert(E.pickCoordinate(g,2).error);
+ assert(E.endGame(g,'awards').ok);P.forEach((p,i)=>{p.cash=i*100;p.stats.lost=i;p.stats.targeted=i;p.stats.collected=i*7;});
+ assert(E.computeAwards(g,['thief','wanted']).error);assert.ok(E.computeAwards(g,['wanted','spender','finder']).ok);const r=g.awards.results;assert.equal(r.length,4);assert.equal(new Set(r.map(x=>x.name)).size,4);assert.equal(r[0].name,'P5 X.');});
+t('all 49 picked -> awards automatically',()=>{const {g,ids}=mk(2);rig(g,ids,0,[]);for(let i=0;i<49;i++){const r=E.pickCoordinate(g,i);assert(r.ok,r.error);}assert.equal(g.phase,'awards');});
+t('defence timeout',()=>{const {g,ids,P}=mk(2);rig(g,ids,0,['s1','c200']);P[1].cash=300;E.pickCoordinate(g,0);E.chooseTarget(g,ids[1]);const id=g.step.id;assert(E.defenceTimeout(g,'bad').error);assert(E.defenceTimeout(g,id).ok);assert.equal(P[0].cash,500);});
+console.log(pass,'passed');

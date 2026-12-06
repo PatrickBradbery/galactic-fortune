@@ -2,6 +2,7 @@
 // Galactic Fortune server: static files + JSON API + Server-Sent Events. No dependencies.
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const E = require('./engine');
+const VERSION = require('./package.json').version;
 const PORT = process.env.PORT || 3000;
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'games.json');
 const PUBLIC = path.join(__dirname, 'public');
@@ -36,7 +37,7 @@ function viewFor(g, c){
   return E.studentView(g, p);
 }
 function sendTo(g, c){
-  const v = viewFor(g, c);
+  const v = viewFor(g, c); v.ver = VERSION;
   if (v.ended || (v.role === 'student' && v.removed)) { c.res.write('data: ' + JSON.stringify(v) + '\n\n'); return; }
   const fresh = g.hist.filter(h => h.id > c.cursor);
   if (fresh.length) c.cursor = fresh[fresh.length - 1].id;
@@ -163,7 +164,8 @@ const server = http.createServer(async (req, res) => {
     if (!full.startsWith(PUBLIC)) { res.writeHead(403); return res.end(); }
     fs.readFile(full, (e, d) => {
       if (e) { res.writeHead(404); return res.end('Not found'); }
-      res.writeHead(200, { 'Content-Type': MIME[path.extname(full)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+      if (path.extname(full) === '.html') d = Buffer.from(d.toString().replace(/__VER__/g, VERSION));
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(full)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
       res.end(d);
     });
   } catch (e) { console.error(e); if (!res.headersSent) json(res, 500, { error: 'Server error' }); }

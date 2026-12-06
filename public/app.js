@@ -59,6 +59,11 @@ function connect() {
   es.onopen = () => { S.conn = true; render(); };
   es.onmessage = ev => {
     const v = JSON.parse(ev.data);
+    if (v.ver && window.GF_VER && v.ver !== window.GF_VER) {
+      // The game was updated while this page was open: reload so everything matches.
+      const last = +sessionStorage.getItem('gf_rl') || 0;
+      if (Date.now() - last > 15000) { sessionStorage.setItem('gf_rl', String(Date.now())); S.toast = 'Game updated. Refreshing…'; render(); setTimeout(() => location.reload(), 300); return; }
+    }
     if (v.ended) { const wasT = S.ses && S.ses.role === 'teacher'; closeEs(); S.ses = null; saveSes(); S.view = null;
       if (wasT) { S.screen = 'landing'; S.msg = ''; } else { S.screen = 'join'; S.join = { step: 'pin', pin: '', typed: '', err: 'Your teacher has ended the game. Enter a new PIN to join another game.', info: null }; S.sel = null; }
       render(); return; }

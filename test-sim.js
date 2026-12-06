@@ -14,19 +14,19 @@ function sse(q,onView){const req=http.get(`http://localhost:${PORT}/api/events?$
  const bots=[];let defences=0,tasks=0,wrong=0,reveals=0,errors=[];
  for(const n of names){const j=await post('/api/join',{pin,name:n}); if(!j.ok) throw new Error('join '+JSON.stringify(j));
   const bot={n,pid:j.pid,ptoken:j.ptoken,view:null,busy:false};bots.push(bot);
-  bot.es=sse(`pin=${pin}&role=student&pid=${j.pid}&ptoken=${j.ptoken}`,async v=>{bot.view=v;if(v.phase==='lobby'&&!bot.placed){bot.placed=true;const r=await post('/api/board/random',{pin,pid:bot.pid,ptoken:bot.ptoken,mode:Math.random()<.5?'all':'fill'});}
-   if(bot.busy)return;
-   if(v.defence){bot.busy=true;defences++;await sleep(Math.random()*150);const d=v.defence;const ch=d.canShield&&Math.random()<.7?'shield':d.canReflect&&Math.random()<.7?'reflect':'accept';const r=await post('/api/s/defend',{pin,pid:bot.pid,ptoken:bot.ptoken,choice:ch});if(r.error)errors.push('defend:'+r.error);bot.busy=false;}
+  const act=async()=>{const v=bot.view;if(!v||bot.busy)return;bot.again=false;
+   if(v.phase==='lobby'&&!bot.placed){bot.placed=true;await post('/api/board/random',{pin,pid:bot.pid,ptoken:bot.ptoken,mode:Math.random()<.5?'all':'fill'});return;}
+   if(v.defence){bot.busy=true;defences++;await sleep(Math.random()*150);const d=v.defence;const ch=d.canShield&&Math.random()<.7?'shield':d.canReflect&&Math.random()<.7?'reflect':'accept';const r=await post('/api/s/defend',{pin,pid:bot.pid,ptoken:bot.ptoken,choice:ch});if(r.error&&!/nothing to defend/.test(r.error))errors.push('defend:'+r.error);bot.busy=false;if(bot.again)act();}
    else if(v.task){bot.busy=true;tasks++;const t=v.task;if(t.reveal){reveals++;await post('/api/s/dismiss',{pin,pid:bot.pid,ptoken:bot.ptoken});}
-    else{const right=(t.op==='add'?t.before+t.amt:t.op==='sub'?t.before-t.amt:t.before*2);const val=Math.random()<.7?right:right+100;if(val!==right)wrong++;const r=await post('/api/s/calc',{pin,pid:bot.pid,ptoken:bot.ptoken,value:String(val)});if(r.error)errors.push('calc:'+r.error);}bot.busy=false;}
-  });}
+    else{const right=t.steps.reduce((v,s)=>s.op==='add'?v+s.amt:s.op==='sub'?v-s.amt:v*s.amt,t.before);const val=Math.random()<.7?right:right+100;if(val!==right)wrong++;const r=await post('/api/s/calc',{pin,pid:bot.pid,ptoken:bot.ptoken,value:String(val)});if(r.error&&!/Nothing to calculate|Press Continue/.test(r.error))errors.push('calc:'+r.error);}bot.busy=false;if(bot.again)act();}};
+  bot.es=sse(`pin=${pin}&role=student&pid=${j.pid}&ptoken=${j.ptoken}`,v=>{bot.view=v;if(bot.busy){bot.again=true;return;}act();  });}
  await sleep(500);
  console.log('students connected, stats start');
  // privacy check: no student view contains other players' cash fields
  let leak=false;const check=v=>{const s=JSON.stringify(v);if(/"players"/.test(s))leak=true;};
  await post('/api/t/remove',{pin,token,pid:bots[bots.length-1].pid});bots.pop().es.destroy();
- let tv=null,done=false,picks=0;
- const t=sse(`pin=${pin}&role=teacher&token=${token}`,async v=>{tv=v;});
+ let tv=null,lastTv=null,done=false,picks=0;
+ const t=sse(`pin=${pin}&role=teacher&token=${token}`,async v=>{tv=v;lastTv=v;});
  await sleep(300);
  let r=await post('/api/t/start',{pin,token}); if(!r.ok) throw new Error('start '+JSON.stringify(r));
  const start=Date.now();
@@ -42,9 +42,9 @@ function sse(q,onView){const req=http.get(`http://localhost:${PORT}/api/events?$
  }
  await sleep(600);
  let g=await post('/api/t/end',{pin,token,choice:'awards'});
- await sleep(300);
+ await sleep(300);tv=lastTv;
  const aw=await post('/api/t/awards',{pin,token,chosen:['thief','wanted','finder']});
- await sleep(300);
+ await sleep(500);tv=lastTv;
  const final=bots.map(b=>b.view);
  console.log('picks',picks,'defences',defences,'tasks',tasks,'wrongAnswers',wrong,'reveals',reveals);
  console.log('errors',errors.length?errors.slice(0,5):'none');

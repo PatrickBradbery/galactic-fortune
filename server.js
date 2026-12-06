@@ -29,6 +29,7 @@ function save(){
 
 // ---------- realtime ----------
 function viewFor(g, c){
+  if (g.ended) return { role: c.role, ended: true };
   if (c.role === 'teacher') return E.teacherView(g);
   const p = g.players[c.pid];
   if (!p) return { role: 'student', removed: true };
@@ -36,7 +37,7 @@ function viewFor(g, c){
 }
 function sendTo(g, c){
   const v = viewFor(g, c);
-  if (v.role === 'student' && v.removed) { c.res.write('data: ' + JSON.stringify(v) + '\n\n'); return; }
+  if (v.ended || (v.role === 'student' && v.removed)) { c.res.write('data: ' + JSON.stringify(v) + '\n\n'); return; }
   const fresh = g.hist.filter(h => h.id > c.cursor);
   if (fresh.length) c.cursor = fresh[fresh.length - 1].id;
   v.histNew = fresh; v.sentAt = Date.now();
@@ -79,7 +80,7 @@ async function api(req, res, url){
   const route = url.pathname;
   if (req.method === 'GET' && route === '/api/info') {
     const g = games.get(url.searchParams.get('pin') || '');
-    if (!g) return json(res, 404, { error: 'No game with that PIN. Check with your teacher.' });
+    if (!g || g.ended) return json(res, 404, { error: 'No game with that PIN. Check with your teacher.' });
     return json(res, 200, { ok: true, mode: g.mode, phase: g.phase,
       names: g.mode === 'list' ? g.roster.map(n => ({ name: n, taken: Object.values(g.players).some(p => p.name === n) })) : [] });
   }
@@ -116,6 +117,7 @@ async function api(req, res, url){
   const g = games.get(String(b.pin || ''));
   if (!g) return json(res, 404, { error: 'No game with that PIN.' });
 
+  if (g.ended) return json(res, 404, { error: 'That game has finished.' });
   if (route === '/api/join') { const r = E.joinPlayer(g, b.name); return reply(res, r.ok ? g : null, r); }
   if (route.startsWith('/api/s/') || route === '/api/board' || route === '/api/board/random') {
     const p = S(g, b); if (!p) return json(res, 401, { error: 'Please rejoin.' });
@@ -136,6 +138,11 @@ async function api(req, res, url){
       case '/api/t/proceed': return reply(res, g, E.forceProceed(g));
       case '/api/t/end': return reply(res, g, E.endGame(g, b.choice));
       case '/api/t/awards': return reply(res, g, E.computeAwards(g, b.chosen));
+      case '/api/t/skipcalc': return reply(res, g, E.skipCalcs(g));
+      case '/api/t/finish':
+        g.ended = true;
+        setTimeout(() => { const set = clients.get(g.pin); if (set) for (const c of set) { try { c.res.end(); } catch (e) {} } clients.delete(g.pin); games.delete(g.pin); save(); }, 4000);
+        return reply(res, g, { ok: true });
       case '/api/t/pause': g.paused = true; return reply(res, g, { ok: true });
       case '/api/t/resume':
         g.paused = false;

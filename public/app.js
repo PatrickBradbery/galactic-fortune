@@ -3,7 +3,7 @@
 // ---------- helpers ----------
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => Number(n).toLocaleString('en-AU');
-const LABEL = i => 'ABCDEFG'[Math.floor(i / 7)] + (i % 7 + 1);
+const LABEL = i => 'ABCDEFG'[i % 7] + (Math.floor(i / 7) + 1);
 const key = s => String(s).toLowerCase().replace(/\s+/g, ' ').replace(/\.$/, '').trim();
 const TAG = 'COLLECT · PROTECT · OUTSMART';
 const NAME = { c5000: 'Cash · 5,000 CC', c3000: 'Cash · 3,000 CC', c1000: 'Cash · 1,000 CC', c200: 'Cash · 200 CC', s1: 'Starship Heist', s2: 'Nova Blast', s3: 'Supply Drop', s4: 'Quantum Swap', s5: 'Navigation Override', s6: 'Energy Shield', s7: 'Reflector', s8: 'Meteor Strike', s9: 'Hyperdrive Boost', s10: 'Galactic Vault', s11: 'Black Hole' };
@@ -23,16 +23,17 @@ function tile(t) {
   const c = window.GF_COL[t];
   return `<svg class="ic" viewBox="0 0 64 64" role="img" aria-label="${esc(NAME[t])}"><defs><linearGradient id="g${t}" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${c[0]}"/><stop offset="1" stop-color="${c[1]}"/></linearGradient></defs><circle cx="32" cy="32" r="29" fill="url(#g${t})" opacity=".22"/><g fill="none" stroke="url(#g${t})" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">${window.GF_ART[t]}</g></svg>`;
 }
+function tipP(t, idx) { const col = idx % 3, row = Math.floor(idx / 3); return `<span class="tip ${col === 0 ? 'tl' : col === 2 ? 'tr' : ''} ${row < 2 ? 'tb' : 'tu'}"><b>${esc(NAME[t])}</b>${esc(DESC[t])}</span>`; }
 function tip(t, i) { const col = i % 7, row = Math.floor(i / 7); return `<span class="tip ${col < 2 ? 'tl' : col > 4 ? 'tr' : ''} ${row < 3 ? 'tb' : 'tu'}"><b>${esc(NAME[t])}</b>${esc(DESC[t])}</span>`; }
 
 // ---------- state ----------
-const S = { ses: null, screen: 'landing', view: null, hist: [], histIds: new Set(), conn: true, msg: '', toast: '', flash: '',
+const S = { fxLocal: localStorage.getItem('gf_fx') !== '0', fxLast: null, awardsFx: false, ses: null, screen: 'landing', view: null, hist: [], histIds: new Set(), conn: true, msg: '', toast: '', flash: '',
   join: { step: 'pin', pin: '', typed: '', err: '', info: null }, setup: null, board: null, pending: 0, sel: null, drag: null,
   confirm: null, endAsk: false, histLimit: 200, skew: 0, seenStart: false, inputs: {}, awardPick: [], lastDef: null, lastActor: null, lastStep: null };
 let es = null;
 const $app = document.getElementById('app');
 function saveSes() { if (S.ses) localStorage.setItem('gf1', JSON.stringify(S.ses)); else localStorage.removeItem('gf1'); }
-function resetSetup() { S.setup = { step: 'choose', mode: null, text: '', timer: 10, sound: true, maths: true, hints: true, att: 2, qty: Object.assign({}, DEFQ), busy: false, err: '' }; }
+function resetSetup() { S.setup = { step: 'choose', mode: null, text: '', timer: 10, sound: true, effects: true, maths: true, hints: true, att: 2, qty: Object.assign({}, DEFQ), busy: false, err: '' }; }
 resetSetup();
 
 async function post(path, body) {
@@ -53,14 +54,18 @@ function connect() {
   closeEs();
   const s = S.ses; if (!s) return;
   const q = s.role === 'teacher' ? 'role=teacher&token=' + encodeURIComponent(s.token) : 'role=student&pid=' + encodeURIComponent(s.pid) + '&ptoken=' + encodeURIComponent(s.ptoken);
-  S.hist = []; S.histIds = new Set(); S.view = null; S.board = null;
+  S.hist = []; S.histIds = new Set(); S.view = null; S.board = null; S.fxLast = null; S.awardsFx = false; if (window.GF_FX) GF_FX.clear();
   es = new EventSource('/api/events?pin=' + s.pin + '&' + q);
   es.onopen = () => { S.conn = true; render(); };
   es.onmessage = ev => {
     const v = JSON.parse(ev.data);
+    if (v.ended) { const wasT = S.ses && S.ses.role === 'teacher'; closeEs(); S.ses = null; saveSes(); S.view = null;
+      if (wasT) { S.screen = 'landing'; S.msg = ''; } else { S.screen = 'join'; S.join = { step: 'pin', pin: '', typed: '', err: 'Your teacher has ended the game. Enter a new PIN to join another game.', info: null }; S.sel = null; }
+      render(); return; }
     if (v.removed) { closeEs(); const pin = S.ses.pin; S.ses = null; saveSes(); S.view = null; S.screen = 'join'; S.join = { step: 'pin', pin, typed: '', err: 'Your teacher removed that name. Please enter your name again.', info: null }; loadInfo(pin); return; }
     for (const h of v.histNew || []) if (!S.histIds.has(h.id)) { S.histIds.add(h.id); S.hist.push(h); }
     S.hist.sort((a, b) => a.id - b.id);
+    fxHook(v);
     S.skew = Date.now() - v.sentAt;
     onView(v);
     S.view = v; S.conn = true; render();
@@ -70,6 +75,15 @@ function connect() {
     if (es && es.readyState === 2) { closeEs(); if (!(S.ses && S.ses.role === 'teacher' && S.ses.parked)) { S.ses = null; saveSes(); S.view = null; S.screen = 'landing'; S.msg = 'That game isn’t available any more. Please join or create again.'; } }
     render();
   };
+}
+function fxHook(v) {
+  const maxId = S.hist.length ? S.hist[S.hist.length - 1].id : 0;
+  if (S.fxLast === null) { S.fxLast = maxId; S.awardsFx = !!v.awards; return; }
+  const on = v.role === 'teacher' && v.settings.effects && S.fxLocal && window.GF_FX;
+  for (const h of v.histNew || []) if (h.id > S.fxLast && h.f && on) GF_FX.push(h.f);
+  S.fxLast = Math.max(S.fxLast, maxId);
+  if (on && v.awards && !S.awardsFx) GF_FX.push({ t: 'champion', name: v.awards.results[0].name });
+  S.awardsFx = !!v.awards;
 }
 function onView(v) {
   if (v.role === 'student') {
@@ -124,7 +138,8 @@ function landing() {
   return `<div class="center">${EMB(380)}${wordmark(true)}<div class="t" style="letter-spacing:.34em;margin:6px 0 20px;font-size:16px">${TAG}</div>
   ${S.msg ? `<div class="msg warnc">${esc(S.msg)}</div>` : ''}${resume}
   <div class="row wrap" style="justify-content:center;gap:24px"><button class="bt" data-a="goJoin"><b>I’M A STUDENT</b><span>Join a game with a PIN. No account needed.</span></button>
-  <button class="bt" data-a="goTSetup" style="border-color:var(--pu)"><b>I’M A TEACHER</b><span>Create a game and share the PIN with your class.</span></button></div></div>`;
+  <button class="bt" data-a="goTSetup" style="border-color:var(--pu)"><b>I’M A TEACHER</b><span>Create a game and share the PIN with your class.</span></button></div>
+  <div class="msg" style="color:#6f84c8;margin-top:24px;max-width:540px">Inspired by The Pirate Game classroom activity. Galactic Fortune is an independent, original game with its own rules, artwork and code.</div></div>`;
 }
 function sJoin() {
   const J = S.join;
@@ -164,7 +179,7 @@ function tSetup() {
     <button class="bt pn ${U.mode === 'list' ? 'gold' : ''}" data-a="sMode" data-m="list"><b>I’LL ENTER THE CLASS LIST</b><span>You type each student’s first name and last initial. Students tap their name to join, so there are no typos or duplicates.</span></button></div></div>`;
   else if (U.step === 'class') {
     const note = dups.length ? `<span class="warnc">Two students would both show as “${esc(dups.join('”, “'))}”. Change one so they differ (for example “Sam Th.” or a nickname).</span>` : names.length ? '<span class="good">Looks good. Students pick their name from this list.</span>' : 'Add names on the left, one per line.';
-    body = `<div class="row grow" style="gap:16px;align-items:stretch;min-height:0"><div class="pn col" style="width:min(700px,50%);padding:16px 18px;gap:8px">
+    body = `<div class="row grow stk" style="gap:16px;align-items:stretch;min-height:0"><div class="pn col" style="width:min(700px,50%);padding:16px 18px;gap:8px">
       <label class="t" for="names">FIRST NAME AND LAST INITIAL · ONE PER LINE, e.g. Sam T.</label><textarea id="names" data-i="names" class="grow" aria-label="Student names">${esc(U.text)}</textarea>
       <div class="msg" style="color:#a9bcf0">If two students would share a name, change one (for example “Sam Th.” or a nickname).</div></div>
       <div class="pn col grow" style="padding:16px;gap:10px"><div class="row"><div class="orb grow" style="font-weight:800;font-size:20px;letter-spacing:.12em">CLASS LIST</div><div class="orb" style="font-weight:800;font-size:20px;color:var(--gold)">${names.length} <span style="font-size:13px;color:#6b7fc0">STUDENTS</span></div></div>
@@ -176,7 +191,8 @@ function tSetup() {
     body = `<div class="row grow wrap" style="gap:16px;align-items:stretch;min-height:0;overflow:auto"><div class="col" style="width:min(700px,100%)">
       <div class="pn col" style="padding:14px 18px;gap:10px"><div class="orb gold-t" style="font-weight:800;font-size:18px;letter-spacing:.12em">DEFENCE &amp; ALERTS</div>
         <div class="row wrap"><div class="t grow">DEFENCE TIMER</div>${[5, 10, 15, 20, 0].map(m => `<button class="chip ${U.timer === m ? 'on' : ''}" data-a="sTimer" data-m="${m}">${m ? m + 's' : 'Unlimited'}</button>`).join('')}</div>
-        <div class="row"><div class="t grow">SOUND ALERTS</div>${sw(U.sound, 'sSound')}</div></div>
+        <div class="row"><div class="t grow">SOUND ALERTS</div>${sw(U.sound, 'sSound')}</div>
+        <div class="row"><div class="t grow">VISUAL EFFECTS ON THE TEACHER SCREEN</div>${sw(U.effects, 'sEffects')}</div></div>
       <div class="pn col" style="padding:14px 18px;gap:10px"><div class="orb gold-t" style="font-weight:800;font-size:18px;letter-spacing:.12em">MATHS WORKFLOW</div>
         <div class="row"><div class="t grow">STUDENTS CALCULATE THEIR OWN BALANCES</div>${sw(U.maths, 'sMaths')}</div>
         <div class="row" style="opacity:${U.maths ? 1 : .35}"><div class="t grow">SHOW A HINT AFTER A WRONG ANSWER</div>${sw(U.hints, 'sHints')}</div>
@@ -231,6 +247,7 @@ function tPlay(v) {
     return `<button class="c t1 ${d ? 'd' : ''} ${cur ? 'n' : ''}" ${d || lock ? 'disabled' : `data-a="pick" data-i="${i}"`} aria-label="Select ${LABEL(i)}">${LABEL(i)}</button>`; }).join('');
   let move;
   if (st && st.kind === 'target') move = `<div class="pn gold" style="padding:12px 14px"><div class="t" style="color:var(--gold)">RESOLVING NOW</div><div style="font:700 20px/1.15 Rajdhani;margin:4px 0">${esc(st.actor)} · ${esc(st.type)}</div><div class="msg" style="color:#a9bcf0;margin-bottom:6px">${esc(st.actor)} announces a target. Click it:</div><div class="tgt">${st.targets.map(t => `<button class="btn g" data-a="target" data-pid="${t.pid}">${esc(t.name)}</button>`).join('')}</div></div>`;
+  else if (st && st.kind === 'wait') move = `<div class="pn gold" style="padding:12px 14px"><div class="t" style="color:var(--gold)">WAITING FOR CALCULATIONS</div><div style="font:700 19px/1.2 Rajdhani;margin:4px 0">${st.names.map(esc).join(', ')}</div><div class="msg" style="color:#a9bcf0">The next action waits until their new totals are in.</div><button class="btn" style="margin-top:8px" data-a="skipCalc">SKIP CALCULATIONS</button></div>`;
   else if (st) move = `<div class="pn pink" style="padding:12px 14px"><div class="t" style="color:var(--bad)">DEFENCE WINDOW</div><div style="font:700 20px/1.15 Rajdhani;margin:4px 0">${esc(st.victim)} is under attack</div><div class="msg" style="color:#a9bcf0">${esc(st.attacker)}’s ${esc(st.type)}${st.reflected ? ' (reflected ' + st.reflected + '×)' : ''}</div>
     ${st.deadline ? `<div class="bar" style="margin:8px 0"><div data-bar="${st.deadline}" data-total="${v.settings.timer * 1000}" style="width:100%"></div></div><div class="orb" style="font-weight:800;font-size:20px" data-count="${st.deadline}">…</div>` : '<div class="msg warnc" style="margin:6px 0">No time limit. Waiting for a response.</div>'}
     <button class="btn" style="margin-top:6px" data-a="proceed">PROCEED NOW</button></div>`;
@@ -242,13 +259,13 @@ function tPlay(v) {
     <button class="btn g" style="text-align:left;padding:16px 20px" data-a="endNow"><div class="orb" style="font-size:18px">GO STRAIGHT TO THE AWARDS</div><div style="font:600 16px/1.25 Rajdhani;text-transform:none;letter-spacing:0;margin-top:4px;color:#a9bcf0">Finish now. No more squares are picked.</div></button><button class="btn g" style="align-self:flex-start" data-a="cancel">CANCEL</button></div>`, 'gold');
   const paused = v.paused ? modal('<h2>GAME SAVED</h2><p>Students see a “paused” message. You can resume any time.</p><button class="btn hot big" data-a="resumeNow">RESUME GAME</button>') : '';
   return `<div class="screen"><div class="half">${headBar(tag, `<div class="t">PIN <b class="orb" style="color:var(--gold);font-size:18px">${esc(v.pin)}</b></div>`)}
-  <div class="row"><div class="pn stat grow" style="flex:1.4"><div class="t">SELECTIONS</div><div class="v">${n} <span style="color:#6b7fc0;font-size:16px">/ 49</span></div><div class="bar"><div style="width:${Math.round(n / 49 * 100)}%"></div></div></div>
+  <div class="row stats"><div class="pn stat grow" style="flex:1.4"><div class="t">SELECTIONS</div><div class="v">${n} <span style="color:#6b7fc0;font-size:16px">/ 49</span></div><div class="bar"><div style="width:${Math.round(n / 49 * 100)}%"></div></div></div>
   <div class="pn stat grow"><div class="t">PLAYERS</div><div class="v">${v.joined}</div></div><div class="pn stat grow"><div class="t">IN STASIS</div><div class="v" style="color:#5be7ff">${v.stasis.length}</div></div><div class="pn stat grow"><div class="t">DEFENCE TIMER</div><div class="v" style="color:var(--gold)">${v.settings.timer ? v.settings.timer + 's' : '∞'}</div></div></div>
-  <div class="row grow" style="align-items:flex-start;gap:12px;min-height:0"><div class="pn tg" style="padding:14px"><div class="g7">${cells}</div></div>
+  <div class="row grow stk" style="align-items:flex-start;gap:12px;min-height:0"><div class="pn tg" style="padding:14px"><div class="g7">${cells}</div></div>
   <div class="col grow" style="gap:10px;min-height:0">${move}
   <div class="pn" style="padding:10px 14px"><div class="t">NAVIGATION OVERRIDE QUEUE</div>${v.queue.length ? v.queue.map((q, i) => `<div class="row" style="margin-top:5px;font:700 17px Rajdhani"><span class="orb" style="width:24px;height:24px;border-radius:50%;background:${i ? '#26337a' : '#6a3cff'};display:flex;align-items:center;justify-content:center;font-size:12px">${i + 1}</span>${esc(q)}${i ? '' : '<span class="grow" style="text-align:right;color:var(--cy);font-size:12px">CHOOSES NEXT</span>'}</div>`).join('') : '<div class="msg" style="color:#6f84c8">No one in the queue</div>'}</div>
   <div class="pn" style="padding:10px 14px"><div class="t">STASIS TRACKER</div>${v.stasis.length ? v.stasis.map(s => `<div style="margin-top:5px"><div class="row" style="font:700 17px Rajdhani"><span class="grow">${esc(s.name)}</span><span style="color:#5be7ff;font-size:14px">${s.left} left</span></div><div class="bar"><div style="width:${s.left / 3 * 100}%;background:#5be7ff"></div></div></div>`).join('') : '<div class="msg" style="color:#6f84c8">No one in Stasis</div>'}</div></div></div>
-  <div class="row"><button class="btn g" style="margin-left:auto" data-a="saveQuit">SAVE AND QUIT</button><button class="btn ${v.lastFlag ? 'hot' : 'g'}" data-a="${v.finishing ? 'goAwards' : 'askEnd'}" ${v.lastFlag && !v.finishing ? 'disabled' : ''}>${v.finishing ? 'GO TO AWARDS' : v.lastFlag ? 'AWAITING LAST SELECTION' : 'END GAME'}</button></div></div>
+  <div class="row">${v.settings.effects ? `<button class="btn g" data-a="toggleFx">EFFECTS: ${S.fxLocal ? 'ON' : 'OFF'}</button>` : ''}<button class="btn g" style="margin-left:auto" data-a="saveQuit">SAVE AND QUIT</button><button class="btn ${v.lastFlag ? 'hot' : 'g'}" data-a="${v.finishing ? 'goAwards' : 'askEnd'}" ${v.lastFlag && !v.finishing ? 'disabled' : ''}>${v.finishing ? 'GO TO AWARDS' : v.lastFlag ? 'AWAITING LAST SELECTION' : 'END GAME'}</button></div></div>
   ${histPanel(v)}${m}${paused}</div>`;
 }
 
@@ -269,12 +286,12 @@ function resultCards(rs) {
 function remOf(t) { const b = S.board || [], used = b.filter(x => x === t).length; return (S.view.settings.qty[t] || 0) - used; }
 function sLobby(v) {
   const b = S.board || v.board, placed = b.filter(Boolean).length, sel = S.sel;
-  const cells = b.map((t, i) => `<button class="c ${t ? 'f' : 'e'}" ${t ? `draggable="true" data-drag="${t}" data-from="${i}"` : ''} data-drop="${i}" data-a="cell" data-i="${i}" aria-label="Cell ${LABEL(i)}: ${t ? esc(NAME[t]) : 'empty'}"><small>${LABEL(i)}</small>${t ? tile(t) : ''}</button>`).join('');
-  const pal = TYPES.filter(t => v.settings.qty[t] > 0).map(t => { const r = remOf(t); return `<button class="p ${sel === t ? 'sel' : ''}" ${r > 0 ? `draggable="true" data-drag="${t}" data-from="-1"` : 'disabled'} data-a="palette" data-t="${t}" aria-label="${esc(NAME[t])}, ${r} left">${tile(t)}<b>×${r}</b></button>`; }).join('');
+  const cells = b.map((t, i) => `<button class="c ${t ? 'f' : 'e'}" ${t ? `draggable="true" data-drag="${t}" data-from="${i}"` : ''} data-drop="${i}" data-a="cell" data-i="${i}" aria-label="Cell ${LABEL(i)}: ${t ? esc(NAME[t]) : 'empty'}"><small>${LABEL(i)}</small>${t ? tile(t) + tip(t, i) : ''}</button>`).join('');
+  const pal = TYPES.filter(t => v.settings.qty[t] > 0).map((t, pi) => { const r = remOf(t); return `<button class="p ${sel === t ? 'sel' : ''}" ${r > 0 ? `draggable="true" data-drag="${t}" data-from="-1"` : 'disabled'} data-a="palette" data-t="${t}" aria-label="${esc(NAME[t])}, ${r} left">${tile(t)}<b>×${r}</b>${tipP(t, pi)}</button>`; }).join('');
   const info = sel ? `<div class="t" style="color:var(--gold)">HOLDING · ${esc(NAME[sel]).toUpperCase()}</div><div style="font:600 17px/1.25 Rajdhani;margin-top:2px">${esc(DESC[sel])} Tap an empty cell to place it.</div>` : `<div class="t" style="color:var(--gold)">HOW TO PLACE</div><div style="font:600 17px/1.25 Rajdhani;margin-top:2px">Tap a square, then tap a cell, or drag it into place. Tap a placed square to pick it up again.</div>`;
   return `<div class="screen"><div class="half">
   <div class="pn row" style="padding:10px 18px;min-height:66px"><div class="grow"><div class="t">${esc(v.name)}</div><div class="orb" style="font-weight:800;font-size:20px;letter-spacing:.08em">ARRANGE YOUR BOARD</div></div><div style="width:190px;text-align:right"><div class="orb" style="font-weight:800;font-size:17px;color:var(--gold)">${placed} <span style="color:#6b7fc0;font-size:13px">/ 49 PLACED</span></div><div class="bar gold" style="margin-top:5px"><div style="width:${Math.round(placed / 49 * 100)}%"></div></div></div></div>
-  <div class="row" style="align-items:flex-start;gap:12px"><div class="pn bg" style="padding:14px"><div class="g7">${cells}</div></div>
+  <div class="row stk" style="align-items:flex-start;gap:12px"><div class="pn bg" style="padding:14px"><div class="g7">${cells}</div></div>
   <div class="pn grow" style="padding:12px 14px"><div class="t" style="margin-bottom:8px">SQUARES TO PLACE</div><div class="pal">${pal}</div></div></div>
   <div class="row wrap"><button class="btn" data-a="rand" data-m="all">RANDOMISE ALL</button><button class="btn g" data-a="rand" data-m="fill">FILL EMPTY SQUARES</button><button class="btn g" data-a="rand" data-m="clear">CLEAR BOARD</button></div>
   <div class="pn gold" style="padding:10px 16px;min-height:62px">${info}</div></div>
@@ -297,24 +314,24 @@ function sPlay(v) {
   else if (v.paused) m = modal('<h2>GAME PAUSED</h2><p>Your teacher has saved the game. Stay on this page. It will carry on when they resume.</p>');
   else if (!v.picked.length && !S.seenStart && v.auto !== undefined) m = modal(`<h2>YOUR BOARD IS LOCKED</h2><p>You placed <b style="color:var(--gold)">${49 - v.auto}</b> squares. <b style="color:#b58cff">${v.auto}</b> were placed at random.</p><p>Your teacher picks a coordinate and that square is revealed on every board. Cash goes to your current cash and you work out the new balance. There is no leaderboard, so follow the history to see where the money is going.</p><button class="btn hot big" data-a="seenStart" style="margin-top:12px">LET’S GO</button>`, 'gold');
   return `<div class="screen"><div class="half"><div class="pn row" style="padding:8px 16px;min-height:62px">${EMB(76)}<div class="orb" style="font-weight:800;font-size:20px;letter-spacing:.12em">GALACTIC <span style="color:var(--cy)">FORTUNE</span></div><div style="margin-left:auto;text-align:right"><div class="t">COMMANDER</div><div class="orb" style="font-weight:800;font-size:20px">${esc(v.name)}</div></div></div>
-  <div class="row"><div class="pn gold row grow stat" style="flex:1.2;gap:12px">${STACK}<div><div class="t">CURRENT CASH</div><div class="v gold-t orb" style="color:var(--gold)">${fmt(v.cash)} <span style="font-size:14px">CC</span></div></div></div>
+  <div class="row stats"><div class="pn gold row grow stat" style="flex:1.2;gap:12px">${STACK}<div><div class="t">CURRENT CASH</div><div class="v gold-t orb" style="color:var(--gold)">${fmt(v.cash)} <span style="font-size:14px">CC</span></div></div></div>
   <div class="pn stat grow"><div class="t">BANKED · SAFE</div><div class="v" style="color:#5be7ff">${fmt(v.bank)}</div></div><div class="pn stat grow"><div class="t">TOTAL WEALTH</div><div class="v">${fmt(v.total)}</div></div></div>
-  <div class="row" style="align-items:flex-start;gap:12px"><div class="pn sg" style="padding:14px"><div class="g7">${cells}</div></div>
+  <div class="row stk" style="align-items:flex-start;gap:12px"><div class="pn sg" style="padding:14px"><div class="g7">${cells}</div></div>
   <div class="col grow" style="gap:10px"><div class="pn row ${sh ? '' : ''}" style="padding:12px 14px;gap:12px;${sh ? 'border-color:#5be7ff88' : 'opacity:.55'}"><svg width="40" height="40" viewBox="0 0 24 24" fill="${sh ? '#5be7ff22' : 'none'}" stroke="${sh ? '#5be7ff' : '#8fb0ff'}" stroke-width="1.8" aria-hidden="true"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/></svg><div><div class="t">ENERGY SHIELD</div><div class="orb" style="font-weight:800;font-size:15px;color:${sh ? '#5be7ff' : '#8fb0ff'}">${sh ? 'READY' + (v.inv.shield > 1 ? ' ×' + v.inv.shield : '') : 'NOT FOUND'}</div></div></div>
   <div class="pn row" style="padding:12px 14px;gap:12px;${rf ? 'border-color:#8fb0ff88' : 'opacity:.55'}"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#8fb0ff" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 3v18M20 5l-9 7 9 7M16 19h4v-4"/></svg><div><div class="t">REFLECTOR</div><div class="orb" style="font-weight:800;font-size:15px;color:#8fb0ff">${rf ? 'READY' + (v.inv.reflector > 1 ? ' ×' + v.inv.reflector : '') : 'NOT FOUND'}</div></div></div>
   <div class="pn row" style="padding:12px 14px;gap:12px"><div style="width:40px;height:40px;border-radius:50%;border:3px solid ${v.stasisLeft ? '#7fd1ff' : '#5ef0b0'};box-shadow:0 0 14px ${v.stasisLeft ? '#7fd1ff' : '#5ef0b0'}aa"></div><div><div class="t">STATUS</div><div class="orb" style="font-weight:800;font-size:15px;color:${v.stasisLeft ? '#7fd1ff' : '#5ef0b0'}">${v.stasisLeft ? 'STASIS · ' + v.stasisLeft + ' LEFT' : 'ACTIVE'}</div></div></div></div></div>
   ${bottom}</div>${histPanel(v)}${m}</div>`;
 }
 function mathsPanel(v) {
-  const t = v.task, sym = t.op === 'add' ? '+' : t.op === 'sub' ? '−' : '×';
-  const q = t.op === 'add' ? 'You gained ' + fmt(t.amt) + ' CC.' : t.op === 'sub' ? 'You lost ' + fmt(t.amt) + ' CC.' : 'Hyperdrive Boost! Your current cash doubles.';
+  const t = v.task;
+  const q = t.steps.length > 1 ? 'Your balance has changed more than once. Add it all up in one go.' : t.op === 'add' ? 'You gained ' + fmt(t.amt) + ' CC.' : t.op === 'sub' ? 'You lost ' + fmt(t.amt) + ' CC.' : 'Hyperdrive Boost! Your current cash doubles.';
   const fb = t.reveal ? `<div class="t" style="color:var(--cy)">HERE’S THE WORKING</div>${t.work.map(l => `<div style="font:600 16px/1.3 Rajdhani;color:#dbe6ff">${esc(l)}</div>`).join('')}`
     : t.hint ? `<div class="t" style="color:var(--warn)">HINT · HAVE ANOTHER GO</div><div style="font:600 16px/1.3 Rajdhani;color:#dbe6ff">${esc(t.hint)}</div>`
     : `<div class="t">NO PENALTY FOR MISTAKES</div><div style="font:600 16px/1.3 Rajdhani;color:#a9bcf0">Work it out, then press Check. You have ${t.max} ${t.max === 1 ? 'attempt' : 'attempts'}.</div>`;
   const input = t.reveal ? `<span class="orb" style="font-weight:800;color:var(--ok)">${fmt(t.after)}</span><button class="btn hot" data-a="calcDismiss" style="margin-left:auto">CONTINUE</button>`
     : `<input id="ans" data-i="ans" inputmode="numeric" autocomplete="off" placeholder="New balance" value="${esc(S.inputs.ans || '')}" style="width:150px" aria-label="Your new balance"><button class="btn" data-a="calcCheck">CHECK</button>`;
-  return `<div class="pn pink row" style="padding:12px 16px;gap:16px;min-height:132px;align-items:stretch"><div class="col" style="width:min(400px,55%);gap:6px;justify-content:space-between"><div class="t" style="color:var(--bad)">YOUR CALCULATION${t.more ? ' · +' + t.more + ' more' : ''}</div><div style="font:600 18px/1.15 Rajdhani">${esc(q)}</div>
-  <div class="row"><span class="orb" style="font-weight:800;font-size:16px;color:var(--gold);white-space:nowrap">${fmt(t.before)} ${sym} ${fmt(t.amt)} =</span>${input}</div><div class="msg err">${esc(S.msg)}</div></div><div class="grow" style="border-left:1px solid #2b3d86;padding-left:14px;overflow:auto">${fb}</div></div>`;
+  return `<div class="pn pink row mp" style="padding:12px 16px;gap:16px;min-height:132px;align-items:stretch"><div class="col" style="width:min(400px,55%);gap:6px;justify-content:space-between"><div class="t" style="color:var(--bad)">YOUR CALCULATION${t.more ? ' · +' + t.more + ' more' : ''}</div>${t.merges ? `<div class="msg warnc">Updated: ${t.merges} new amount${t.merges > 1 ? 's' : ''} added to this calculation.</div>` : ''}${v.waitingOnMe ? '<div class="msg warnc">The game is waiting for you. Finish this to carry on!</div>' : ''}<div style="font:600 18px/1.15 Rajdhani">${esc(q)}</div>
+  <div class="row"><span class="orb" style="font-weight:800;font-size:15px;color:var(--gold);word-break:break-word">${esc(t.expr)} =</span>${input}</div><div class="msg err">${esc(S.msg)}</div></div><div class="grow" style="border-left:1px solid #2b3d86;padding-left:14px;overflow:auto">${fb}</div></div>`;
 }
 function defenceModal(v) {
   const d = v.defence;
@@ -327,7 +344,7 @@ function defenceModal(v) {
 function sAwards(v) {
   const body = v.awards ? resultCards(v.awards.results) : '<div class="msg" style="font-size:20px;color:#dbe6ff">The game is over! Your teacher is choosing the awards…</div>';
   return `<div class="screen" style="justify-content:center"><div class="pn col" style="width:min(720px,100%);padding:24px 28px;gap:14px;overflow:auto"><div class="center" style="height:auto;padding:0">${EMB(150)}<div class="orb gold-t" style="font-weight:800;font-size:30px;letter-spacing:.14em">GAME OVER</div></div>
-  <div class="pn gold" style="padding:14px 18px;text-align:center"><div class="t">YOUR FINAL WEALTH</div><div class="orb gold-t" style="font-weight:800;font-size:36px">${fmt(v.total)} CC</div><div class="msg" style="color:#a9bcf0">${fmt(v.cash)} current + ${fmt(v.bank)} banked</div></div>${body}</div></div>`;
+  <div class="pn gold" style="padding:14px 18px;text-align:center"><div class="t">YOUR FINAL WEALTH</div><div class="orb gold-t" style="font-weight:800;font-size:36px">${fmt(v.total)} CC</div><div class="msg" style="color:#a9bcf0">${fmt(v.cash)} current + ${fmt(v.bank)} banked</div></div>${body}<button class="btn hot big" data-a="leaveGame">JOIN A NEW GAME</button></div></div>`;
 }
 
 // ---------- countdown ----------
@@ -370,12 +387,12 @@ const A = {
   sGoRules() { const U = S.setup, names = setupNames(), seen = new Set(names.map(key)); if (U.mode === 'typed' || (U.mode === 'list' && names.length && seen.size === names.length)) { U.step = 'rules'; render(); } },
   sDel(el) { const U = S.setup, n = setupNames(); n.splice(+el.dataset.i, 1); U.text = n.join('\n'); render(); },
   sTimer(el) { S.setup.timer = +el.dataset.m; render(); }, sAtt(el) { S.setup.att = +el.dataset.m; render(); },
-  sSound() { S.setup.sound = !S.setup.sound; render(); }, sMaths() { S.setup.maths = !S.setup.maths; render(); }, sHints() { S.setup.hints = !S.setup.hints; render(); },
+  sSound() { S.setup.sound = !S.setup.sound; render(); }, sEffects() { S.setup.effects = !S.setup.effects; render(); }, sMaths() { S.setup.maths = !S.setup.maths; render(); }, sHints() { S.setup.hints = !S.setup.hints; render(); },
   sQty(el) { const q = S.setup.qty, k = el.dataset.k; q[k] = Math.max(0, Math.min(49, q[k] + +el.dataset.d)); render(); },
   sReset() { S.setup.qty = Object.assign({}, DEFQ); render(); },
   async sCreate() {
     const U = S.setup; U.busy = true; U.err = ''; render();
-    const r = await post('/api/create', { mode: U.mode, names: U.mode === 'list' ? setupNames() : [], settings: { timer: U.timer, sound: U.sound, maths: U.maths, hints: U.hints, attempts: U.att, qty: U.qty } });
+    const r = await post('/api/create', { mode: U.mode, names: U.mode === 'list' ? setupNames() : [], settings: { timer: U.timer, effects: U.effects, sound: U.sound, maths: U.maths, hints: U.hints, attempts: U.att, qty: U.qty } });
     U.busy = false;
     if (r.error) { U.err = r.error; render(); return; }
     S.ses = { role: 'teacher', pin: r.pin, token: r.token }; saveSes(); resetSetup(); connect();
@@ -389,6 +406,9 @@ const A = {
   // teacher play
   async pick(el) { await doAndToast(tp('/api/t/pick', { idx: +el.dataset.i })); },
   async target(el) { await doAndToast(tp('/api/t/target', { pid: el.dataset.pid })); },
+  toggleFx() { S.fxLocal = !S.fxLocal; localStorage.setItem('gf_fx', S.fxLocal ? '1' : '0'); if (!S.fxLocal && window.GF_FX) GF_FX.clear(); render(); },
+  async skipCalc() { await doAndToast(tp('/api/t/skipcalc')); },
+  async leaveGame() { closeEs(); S.ses = null; saveSes(); S.view = null; S.screen = 'join'; S.join = { step: 'pin', pin: '', typed: '', err: '', info: null }; S.sel = null; render(); },
   async proceed() { await doAndToast(tp('/api/t/proceed')); },
   askEnd() { S.endAsk = true; render(); },
   async endLast() { S.endAsk = false; await doAndToast(tp('/api/t/end', { choice: 'last' })); render(); },
@@ -399,7 +419,7 @@ const A = {
   moreHist() { S.histLimit += 250; render(); },
   awPick(el) { const k = el.dataset.k, a = S.awardPick; const i = a.indexOf(k); if (i >= 0) a.splice(i, 1); else if (a.length < 3) a.push(k); render(); },
   async awGo() { S.msg = ''; const r = await tp('/api/t/awards', { chosen: S.awardPick }); if (r.error) { S.msg = r.error; render(); } },
-  newGame() { closeEs(); S.ses = null; saveSes(); S.view = null; S.screen = 'landing'; S.awardPick = []; S.msg = ''; render(); },
+  async newGame() { try { await tp('/api/t/finish'); } catch (e) {} closeEs(); S.ses = null; saveSes(); S.view = null; S.screen = 'landing'; S.awardPick = []; S.msg = ''; render(); },
   // student board
   cell(el) { const i = +el.dataset.i; if (!S.board) return;
     if (S.sel) { putCell(S.sel, i, -1); return; }

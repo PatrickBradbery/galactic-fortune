@@ -6,15 +6,15 @@ const fmt = n => Number(n).toLocaleString('en-AU');
 const LABEL = i => 'ABCDEFG'[i % 7] + (Math.floor(i / 7) + 1);
 const key = s => String(s).toLowerCase().replace(/\s+/g, ' ').replace(/\.$/, '').trim();
 const TAG = 'COLLECT · PROTECT · OUTSMART';
-const NAME = { c5000: 'Cash · 5,000 CC', c3000: 'Cash · 3,000 CC', c1000: 'Cash · 1,000 CC', c200: 'Cash · 200 CC', s1: 'Starship Heist', s2: 'Nova Blast', s3: 'Supply Drop', s4: 'Quantum Swap', s5: 'Navigation Override', s6: 'Energy Shield', s7: 'Reflector', s8: 'Meteor Strike', s9: 'Hyperdrive Boost', s10: 'Galactic Vault', s11: 'Black Hole' };
-const DESC = { c5000: 'Collect 5,000 CC and add it to your current cash.', c3000: 'Collect 3,000 CC and add it to your current cash.', c1000: 'Collect 1,000 CC and add it to your current cash.', c200: 'Collect 200 CC and add it to your current cash.',
-  s1: 'Steal all of another player’s current cash. Banked cash is safe.', s2: 'Another player loses all current cash and enters Stasis for 3 selections (once per player).', s3: 'Gift 1,000 CC to another player. It costs you nothing.',
-  s4: 'Swap current cash with another player. Banked cash is unaffected.', s5: 'Join the queue to choose the next coordinate.', s6: 'Blocks one incoming attack. Single use, and kept private.',
-  s7: 'Bounces one incoming attack back at the attacker. Single use, private. Not usable against Quantum Swap.', s8: 'Your current cash drops to zero. Banked cash is safe.',
-  s9: 'Doubles your current cash automatically.', s10: 'Banks all your current cash, safe from attacks.', s11: 'Collect 100 CC from every player who has at least 100 CC.' };
+const NAME = { c5000: 'Credits · 5,000 CC', c3000: 'Credits · 3,000 CC', c1000: 'Credits · 1,000 CC', c200: 'Credits · 200 CC', s1: 'Starship Heist', s2: 'Nova Blast', s3: 'Supply Drop', s4: 'Quantum Swap', s5: 'Navigation Override', s6: 'Energy Shield', s7: 'Reflector', s8: 'Meteor Strike', s9: 'Hyperdrive Boost', s10: 'Galactic Vault', s11: 'Black Hole' };
+const DESC = { c5000: 'Collect 5,000 CC and add it to your current credits.', c3000: 'Collect 3,000 CC and add it to your current credits.', c1000: 'Collect 1,000 CC and add it to your current credits.', c200: 'Collect 200 CC and add it to your current credits.',
+  s1: 'Steal all of another player’s current credits. Banked credits are safe.', s2: 'Another player loses all current credits and enters Stasis for 3 selections (once per player).', s3: 'Gift 1,000 CC to another player. It costs you nothing.',
+  s4: 'Swap current credits with another player. Banked credits are unaffected.', s5: 'Join the queue to choose the next coordinate.', s6: 'Blocks one incoming attack. Single use, and kept private.',
+  s7: 'Bounces one incoming attack back at the attacker. Single use, private. Not usable against Quantum Swap.', s8: 'Your current credits drop to zero. Banked credits are safe.',
+  s9: 'Doubles your current credits automatically.', s10: 'Banks all your current credits, safe from attacks.', s11: 'Collect 100 CC from every player who has at least 100 CC.' };
 const DEFQ = { c5000: 1, c3000: 2, c1000: 10, c200: 25, s1: 1, s2: 1, s3: 1, s4: 1, s5: 1, s6: 1, s7: 1, s8: 1, s9: 1, s10: 1, s11: 1 };
 const TYPES = Object.keys(DEFQ);
-const AW = { thief: 'Master Thief · most credits stolen', wanted: 'Most Wanted · most times targeted', comeback: 'Comeback Champion · biggest recovery after hitting zero', roller: 'High Roller · highest cash in hand at once', spender: 'Big Spender · most credits lost', finder: 'Fortune Finder · most collected from squares', double: 'Double Trouble · biggest Hyperdrive gain', survivor: 'Black Hole Survivor · most kept after Black Holes' };
+const AW = { thief: 'Master Thief · most credits stolen', wanted: 'Most Wanted · most times targeted', comeback: 'Comeback Champion · biggest recovery after hitting zero', roller: 'High Roller · highest credits in hand at once', spender: 'Big Spender · most credits lost', finder: 'Fortune Finder · most collected from squares', double: 'Double Trouble · biggest Hyperdrive gain', survivor: 'Black Hole Survivor · most kept after Black Holes' };
 
 const EMB = (w) => `<svg width="${w}" height="${Math.round(w * .6)}" viewBox="0 0 200 120" role="img" aria-label="Galactic Fortune"><defs><radialGradient id="eg" cx="35%" cy="30%"><stop offset="0" stop-color="#fff6c4"/><stop offset=".5" stop-color="#ffc83d"/><stop offset="1" stop-color="#a86a00"/></radialGradient><linearGradient id="er" x1="0" x2="1"><stop offset="0" stop-color="#38e1ff"/><stop offset="1" stop-color="#8b5cff"/></linearGradient></defs><g transform="rotate(-20 100 60)" fill="none" stroke="url(#er)" stroke-width="3.5"><path d="M28 60A72 19 0 0 1 172 60" opacity=".55"/></g><circle cx="100" cy="60" r="40" fill="url(#eg)"/><circle cx="100" cy="60" r="32" fill="none" stroke="#a86a00" stroke-width="2" opacity=".7"/><path d="M100 34 105 55 126 60 105 65 100 86 95 65 74 60 95 55Z" fill="#fff8d6"/><g transform="rotate(-20 100 60)" fill="none" stroke="url(#er)" stroke-width="3.5"><path d="M28 60A72 19 0 0 0 172 60"/><circle cx="172" cy="60" r="5.5" fill="#8b5cff" stroke="none"/></g><circle cx="24" cy="18" r="1.6" fill="#fff"/><circle cx="178" cy="22" r="1.2" fill="#9cf"/></svg>`;
 const STACK = `<svg width="54" height="50" viewBox="0 0 54 50" aria-hidden="true"><defs><linearGradient id="gc" x1="0" x2="1"><stop offset="0" stop-color="#a86a00"/><stop offset=".5" stop-color="#ffe28a"/><stop offset="1" stop-color="#c88a10"/></linearGradient></defs><g fill="url(#gc)" stroke="#6b4300"><path d="M6 34v6c0 4 9 7 21 7s21-3 21-7v-6z"/><ellipse cx="27" cy="34" rx="21" ry="7"/><path d="M10 22v6c0 4 8 6 17 6s17-2 17-6v-6z"/><ellipse cx="27" cy="22" rx="17" ry="6"/><ellipse cx="27" cy="10" rx="13" ry="5"/></g></svg>`;
@@ -27,7 +27,7 @@ function tipP(t, idx) { const col = idx % 3, row = Math.floor(idx / 3); return `
 function tip(t, i) { const col = i % 7, row = Math.floor(i / 7); return `<span class="tip ${col < 2 ? 'tl' : col > 4 ? 'tr' : ''} ${row < 3 ? 'tb' : 'tu'}"><b>${esc(NAME[t])}</b>${esc(DESC[t])}</span>`; }
 
 // ---------- state ----------
-const S = { fxLocal: localStorage.getItem('gf_fx') !== '0', fxLast: null, awardsFx: false, ses: null, screen: 'landing', view: null, hist: [], histIds: new Set(), conn: true, msg: '', toast: '', flash: '',
+const S = { apage: 'main', fxLocal: localStorage.getItem('gf_fx') !== '0', fxLast: null, awardsFx: false, ses: null, screen: 'landing', view: null, hist: [], histIds: new Set(), conn: true, msg: '', toast: '', flash: '',
   join: { step: 'pin', pin: '', typed: '', err: '', info: null }, setup: null, board: null, pending: 0, sel: null, drag: null,
   confirm: null, endAsk: false, histLimit: 200, skew: 0, seenStart: false, inputs: {}, awardPick: [], lastDef: null, lastActor: null, lastStep: null };
 let es = null;
@@ -54,7 +54,7 @@ function connect() {
   closeEs();
   const s = S.ses; if (!s) return;
   const q = s.role === 'teacher' ? 'role=teacher&token=' + encodeURIComponent(s.token) : 'role=student&pid=' + encodeURIComponent(s.pid) + '&ptoken=' + encodeURIComponent(s.ptoken);
-  S.hist = []; S.histIds = new Set(); S.view = null; S.board = null; S.fxLast = null; S.awardsFx = false; if (window.GF_FX) GF_FX.clear();
+  S.hist = []; S.histIds = new Set(); S.view = null; S.board = null; S.fxLast = null; S.awardsFx = false; S.apage = 'main'; if (window.GF_FX) GF_FX.clear();
   es = new EventSource('/api/events?pin=' + s.pin + '&' + q);
   es.onopen = () => { S.conn = true; render(); };
   es.onmessage = ev => {
@@ -219,7 +219,7 @@ function histPanel(v, extra) {
     ? `<div class="hr pick" data-k="pick"><div class="co">${esc(h.c)}</div><div class="x">${esc(h.x)}</div></div>`
     : `<div class="hr ${h.k}" data-k="${h.k}"><div class="co">${esc(h.c || '')}</div><div class="k">${h.k === 'attack' ? 'target' : h.k === 'supply' ? 'supply drop' : esc(h.k)}</div><div class="x">${esc(h.x)}</div><div class="a">${esc(h.a)}</div></div>`).join('');
   return `<div class="pn half col" style="padding:14px;gap:10px"><div class="row"><span style="width:12px;height:12px;border-radius:50%;background:#ff4d6d;box-shadow:0 0 12px #ff4d6d"></span><div class="orb grow" style="font-weight:800;font-size:20px;letter-spacing:.14em">LIVE GAME HISTORY</div><div class="t">NEWEST FIRST</div></div>${extra || ''}
-  <div class="hist" data-keep="hist">${html || `<div class="center" style="height:auto;flex:1"><div class="orb t" style="font-size:20px">THE GALAXY IS QUIET</div><div class="msg" style="color:#8fa6e8;max-width:380px">Every cash collected, attack and defence will appear here as the game unfolds.</div></div>`}${rows.length > shown.length ? `<button class="btn g" data-a="moreHist">Show older (${rows.length - shown.length} more)</button>` : ''}</div></div>`;
+  <div class="hist" data-keep="hist">${html || `<div class="center" style="height:auto;flex:1"><div class="orb t" style="font-size:20px">THE GALAXY IS QUIET</div><div class="msg" style="color:#8fa6e8;max-width:380px">Every credit collected, attack and defence will appear here as the game unfolds.</div></div>`}${rows.length > shown.length ? `<button class="btn g" data-a="moreHist">Show older (${rows.length - shown.length} more)</button>` : ''}</div></div>`;
 }
 function modal(inner, cls) { return `<div class="scrim"><div class="pn modal ${cls || ''}">${inner}</div></div>`; }
 
@@ -276,15 +276,23 @@ function tPlay(v) {
 
 // ---------- teacher: awards ----------
 function tAwards(v) {
+  if (S.apage === 'rank' && v.rankings) return tRankings(v);
   let body;
-  if (v.awards) body = resultCards(v.awards.results) + `<div class="row" style="margin-top:14px"><button class="btn hot big" data-a="newGame">FINISH · BACK TO START</button></div>`;
-  else body = `<div class="msg" style="font-size:19px;color:#dbe6ff">The <b style="color:var(--gold)">Galactic Champion</b> goes to the player with the most total wealth (current + banked). Choose <b>three</b> more awards. Each goes to a different student.</div>
-    <div class="col" style="gap:8px">${Object.keys(AW).map(k => { const on = S.awardPick.includes(k); return `<button class="chip" data-a="awPick" data-k="${k}" style="text-align:left;font:700 18px Rajdhani;${on ? 'background:linear-gradient(135deg,#8a5d10,#3a2405);border-color:var(--gold)' : ''}">${on ? '✓ ' : ''}${esc(AW[k])}</button>`; }).join('')}</div>
-    <div class="msg err">${esc(S.msg)}</div><button class="btn hot big" data-a="awGo" ${S.awardPick.length === 3 ? '' : 'disabled'}>REVEAL THE AWARDS (${S.awardPick.length}/3)</button>`;
+  if (v.awards) body = resultCards(v.awards.results) + `<div class="row wrap" style="margin-top:14px"><button class="btn big" data-a="showRank">RANKINGS</button><button class="btn hot big grow" data-a="newGame">FINISH · BACK TO START</button></div>`;
+  else body = `<div class="msg" style="font-size:19px;color:#dbe6ff">The <b style="color:var(--gold)">Galactic Champion</b> goes to the player with the most total wealth (current credits + banked). Three more awards are drawn at random from the full list, and nobody wins twice.</div>
+    <div class="msg err">${esc(S.msg)}</div><button class="btn hot big" data-a="awGo">REVEAL THE AWARDS</button>`;
   return `<div class="screen" style="justify-content:center"><div class="pn col" style="width:min(820px,100%);padding:24px 28px;gap:14px;overflow:auto"><div class="center" style="height:auto;padding:0">${EMB(160)}<div class="orb gold-t" style="font-weight:800;font-size:30px;letter-spacing:.14em">GAME OVER</div></div>${body}</div></div>`;
 }
+function tRankings(v) {
+  const rows = v.rankings, max = Math.max(1, ...rows.map(r => r.total));
+  return `<div class="screen" style="justify-content:center"><div class="pn col" style="width:min(900px,100%);padding:22px 26px;gap:12px;max-height:100%"><div class="row"><div class="orb gold-t grow" style="font-weight:800;font-size:26px;letter-spacing:.12em">CLASS RANKINGS</div><div class="t">OVERALL WEALTH · CURRENT CREDITS + BANKED</div></div>
+  <div class="row" style="font:700 13px Rajdhani;letter-spacing:.1em;color:var(--mut);padding:0 12px"><span style="width:44px">RANK</span><span class="grow">NAME</span><span style="width:120px;text-align:right;color:var(--gold)">CURRENT CREDITS</span><span style="width:120px;text-align:right;color:#5be7ff">BANKED</span><span style="width:130px;text-align:right">TOTAL</span></div>
+  <div class="col grow" data-keep="rank" style="overflow:auto;gap:6px">${rows.map(r => `<div style="padding:8px 12px;border-radius:12px;background:rgba(22,36,90,.6);border:1px solid ${r.rank === 1 ? 'var(--gold)' : '#3a56b8'}"><div class="row"><span class="orb" style="width:44px;font-weight:800;color:${r.rank === 1 ? 'var(--gold)' : '#7da2ff'}">${r.rank}</span><span class="grow" style="font:700 19px Rajdhani">${esc(r.name)}</span><span style="width:120px;text-align:right;font:700 17px Rajdhani;color:var(--gold)">${fmt(r.cash)}</span><span style="width:120px;text-align:right;font:700 17px Rajdhani;color:#5be7ff">${fmt(r.bank)}</span><span class="orb" style="width:130px;text-align:right;font-weight:800;font-size:16px">${fmt(r.total)}</span></div>
+  <div style="display:flex;height:6px;border-radius:3px;background:#0a1236;margin-top:5px;overflow:hidden"><div style="width:${r.bank / max * 100}%;background:#5be7ff"></div><div style="width:${r.cash / max * 100}%;background:var(--gold)"></div></div></div>`).join('')}</div>
+  <button class="btn hot big" data-a="backAwards">← BACK TO THE AWARDS</button></div></div>`;
+}
 function resultCards(rs) {
-  return `<div class="col" style="gap:10px">${rs.map((r, i) => `<div class="pn award ${i === 0 ? 'gold' : ''}"><div class="t" style="${i === 0 ? 'color:var(--gold)' : ''}">${esc(r.title)}</div><div class="w ${i === 0 ? 'gold-t' : ''}">${esc(r.name)}</div><div class="msg" style="color:#a9bcf0">${esc(r.detail)}</div></div>`).join('')}</div>`;
+  return `<div class="col" style="gap:10px">${rs.map((r, i) => `<div class="pn award ${i === 0 ? 'gold' : ''}"><div class="t" style="${i === 0 ? 'color:var(--gold)' : ''}">${esc(r.title)}<span style="text-transform:none;letter-spacing:0;color:#a9bcf0;font-weight:600;font-size:15px"> · ${esc(r.crit || '')}</span></div><div class="w ${i === 0 ? 'gold-t' : ''}">${esc(r.name)}</div><div class="msg" style="color:#a9bcf0">${esc(r.detail)}</div></div>`).join('')}</div>`;
 }
 
 // ---------- student: lobby / board setup ----------
@@ -317,9 +325,9 @@ function sPlay(v) {
   let m = '';
   if (v.defence) m = defenceModal(v);
   else if (v.paused) m = modal('<h2>GAME PAUSED</h2><p>Your teacher has saved the game. Stay on this page. It will carry on when they resume.</p>');
-  else if (!v.picked.length && !S.seenStart && v.auto !== undefined) m = modal(`<h2>YOUR BOARD IS LOCKED</h2><p>You placed <b style="color:var(--gold)">${49 - v.auto}</b> squares. <b style="color:#b58cff">${v.auto}</b> were placed at random.</p><p>Your teacher picks a coordinate and that square is revealed on every board. Cash goes to your current cash and you work out the new balance. There is no leaderboard, so follow the history to see where the money is going.</p><button class="btn hot big" data-a="seenStart" style="margin-top:12px">LET’S GO</button>`, 'gold');
+  else if (!v.picked.length && !S.seenStart && v.auto !== undefined) m = modal(`<h2>YOUR BOARD IS LOCKED</h2><p>You placed <b style="color:var(--gold)">${49 - v.auto}</b> squares. <b style="color:#b58cff">${v.auto}</b> were placed at random.</p><p>Your teacher picks a coordinate and that square is revealed on every board. Credits go to your current credits and you work out the new balance. There is no leaderboard, so follow the history to see where the credits are going.</p><button class="btn hot big" data-a="seenStart" style="margin-top:12px">LET’S GO</button>`, 'gold');
   return `<div class="screen"><div class="half"><div class="pn row" style="padding:8px 16px;min-height:62px">${EMB(76)}<div class="orb" style="font-weight:800;font-size:20px;letter-spacing:.12em">GALACTIC <span style="color:var(--cy)">FORTUNE</span></div><div style="margin-left:auto;text-align:right"><div class="t">COMMANDER</div><div class="orb" style="font-weight:800;font-size:20px">${esc(v.name)}</div></div></div>
-  <div class="row stats"><div class="pn gold row grow stat" style="flex:1.2;gap:12px">${STACK}<div><div class="t">CURRENT CASH</div><div class="v gold-t orb" style="color:var(--gold)">${fmt(v.cash)} <span style="font-size:14px">CC</span></div></div></div>
+  <div class="row stats"><div class="pn gold row grow stat" style="flex:1.2;gap:12px">${STACK}<div><div class="t">CURRENT CREDITS</div><div class="v gold-t orb" style="color:var(--gold)">${fmt(v.cash)} <span style="font-size:14px">CC</span></div></div></div>
   <div class="pn stat grow"><div class="t">BANKED · SAFE</div><div class="v" style="color:#5be7ff">${fmt(v.bank)}</div></div><div class="pn stat grow"><div class="t">TOTAL WEALTH</div><div class="v">${fmt(v.total)}</div></div></div>
   <div class="row stk" style="align-items:flex-start;gap:12px"><div class="pn sg" style="padding:14px"><div class="g7">${cells}</div></div>
   <div class="col grow" style="gap:10px"><div class="pn row ${sh ? '' : ''}" style="padding:12px 14px;gap:12px;${sh ? 'border-color:#5be7ff88' : 'opacity:.55'}"><svg width="40" height="40" viewBox="0 0 24 24" fill="${sh ? '#5be7ff22' : 'none'}" stroke="${sh ? '#5be7ff' : '#8fb0ff'}" stroke-width="1.8" aria-hidden="true"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/></svg><div><div class="t">ENERGY SHIELD</div><div class="orb" style="font-weight:800;font-size:15px;color:${sh ? '#5be7ff' : '#8fb0ff'}">${sh ? 'READY' + (v.inv.shield > 1 ? ' ×' + v.inv.shield : '') : 'NOT FOUND'}</div></div></div>
@@ -329,7 +337,7 @@ function sPlay(v) {
 }
 function mathsPanel(v) {
   const t = v.task;
-  const q = t.steps.length > 1 ? 'Your balance has changed more than once. Add it all up in one go.' : t.op === 'add' ? 'You gained ' + fmt(t.amt) + ' CC.' : t.op === 'sub' ? 'You lost ' + fmt(t.amt) + ' CC.' : 'Hyperdrive Boost! Your current cash doubles.';
+  const q = t.steps.length > 1 ? 'Your balance has changed more than once. Add it all up in one go.' : t.op === 'add' ? 'You gained ' + fmt(t.amt) + ' CC.' : t.op === 'sub' ? 'You lost ' + fmt(t.amt) + ' CC.' : 'Hyperdrive Boost! Your current credits double.';
   const fb = t.reveal ? `<div class="t" style="color:var(--cy)">HERE’S THE WORKING</div>${t.work.map(l => `<div style="font:600 16px/1.3 Rajdhani;color:#dbe6ff">${esc(l)}</div>`).join('')}`
     : t.hint ? `<div class="t" style="color:var(--warn)">HINT · HAVE ANOTHER GO</div><div style="font:600 16px/1.3 Rajdhani;color:#dbe6ff">${esc(t.hint)}</div>`
     : `<div class="t">NO PENALTY FOR MISTAKES</div><div style="font:600 16px/1.3 Rajdhani;color:#a9bcf0">Work it out, then press Check. You have ${t.max} ${t.max === 1 ? 'attempt' : 'attempts'}.</div>`;
@@ -347,9 +355,23 @@ function defenceModal(v) {
   ${d.typeId === 's4' ? '<p style="color:#a9bcf0;font-size:16px">A Reflector can’t be used against Quantum Swap.</p>' : ''}`, 'alert');
 }
 function sAwards(v) {
-  const body = v.awards ? resultCards(v.awards.results) : '<div class="msg" style="font-size:20px;color:#dbe6ff">The game is over! Your teacher is choosing the awards…</div>';
+  if (S.apage === 'summary' && v.summary) return sSummary(v);
+  const body = v.awards ? resultCards(v.awards.results) : '<div class="msg" style="font-size:20px;color:#dbe6ff">The game is over! Your teacher is revealing the awards…</div>';
   return `<div class="screen" style="justify-content:center"><div class="pn col" style="width:min(720px,100%);padding:24px 28px;gap:14px;overflow:auto"><div class="center" style="height:auto;padding:0">${EMB(150)}<div class="orb gold-t" style="font-weight:800;font-size:30px;letter-spacing:.14em">GAME OVER</div></div>
-  <div class="pn gold" style="padding:14px 18px;text-align:center"><div class="t">YOUR FINAL WEALTH</div><div class="orb gold-t" style="font-weight:800;font-size:36px">${fmt(v.total)} CC</div><div class="msg" style="color:#a9bcf0">${fmt(v.cash)} current + ${fmt(v.bank)} banked</div></div>${body}<button class="btn hot big" data-a="leaveGame">JOIN A NEW GAME</button></div></div>`;
+  <div class="pn gold" style="padding:14px 18px;text-align:center"><div class="t">YOUR FINAL WEALTH</div><div class="orb gold-t" style="font-weight:800;font-size:36px">${fmt(v.total)} CC</div><div class="msg" style="color:#a9bcf0">${fmt(v.cash)} current + ${fmt(v.bank)} banked</div></div>${body}
+  <div class="row wrap"><button class="btn big" data-a="showSummary">GAME SUMMARY</button><button class="btn hot big grow" data-a="leaveGame">JOIN A NEW GAME</button></div></div></div>`;
+}
+function sSummary(v) {
+  const s = v.summary, kv = (l, x, col) => `<div class="row" style="padding:5px 0;border-bottom:1px solid #1c2748"><span class="grow" style="font:600 17px Rajdhani;color:#dbe6ff">${l}</span><span class="orb" style="font-weight:800;font-size:15px;color:${col || '#fff'}">${typeof x === 'number' ? fmt(x) : x}</span></div>`;
+  const box = (t, big, col, rows) => `<div class="pn col" style="padding:14px 18px;gap:2px;flex:1;min-width:260px"><div class="t" style="color:${col}">${t}</div>${big === null ? '' : `<div class="orb" style="font-weight:800;font-size:28px;color:${col};margin-bottom:6px">${fmt(big)} CC</div>`}${rows}</div>`;
+  return `<div class="screen" style="justify-content:center"><div class="pn col" style="width:min(1000px,100%);padding:22px 26px;gap:12px;overflow:auto"><div class="row"><div class="orb gold-t grow" style="font-weight:800;font-size:26px;letter-spacing:.12em">YOUR GAME SUMMARY</div><div class="t">${esc(v.name)}</div></div>
+  <div class="pn gold" style="padding:12px 18px;text-align:center"><div class="t">FINAL WEALTH</div><div class="orb gold-t" style="font-weight:800;font-size:32px">${fmt(s.final.total)} CC</div><div class="msg" style="color:#a9bcf0">${fmt(s.final.cash)} current + ${fmt(s.final.bank)} banked</div></div>
+  <div class="row wrap" style="align-items:stretch">
+  ${box('CREDITS IN', s.gained.total, 'var(--ok)', kv('Collected from squares', s.gained.collected) + kv('Stolen from other players', s.gained.stolen) + kv('Supply Drops received', s.gained.supply) + kv('Hyperdrive Boost gains', s.gained.hyper) + kv('Collected from Black Holes', s.gained.blackhole) + kv('Gained in Quantum Swaps', s.gained.swap))}
+  ${box('CREDITS OUT', s.lost.total, 'var(--bad)', kv('Stolen from you by Heists', s.lost.heist) + kv('Lost to Nova Blasts', s.lost.nova) + kv('Lost to Meteor Strikes', s.lost.meteor) + kv('Paid into Black Holes', s.lost.blackhole) + kv('Lost in Quantum Swaps', s.lost.swap))}
+  ${box('BANKED', s.banked, '#5be7ff', kv('Total banked in the Vault', s.banked) + kv('Highest credits in hand at once', s.peak, 'var(--gold)') + kv('Biggest recovery after hitting zero', s.comeback))}</div>
+  <div class="pn col" style="padding:14px 18px;gap:2px"><div class="t" style="color:var(--gold)">WHAT HAPPENED TO YOU</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));column-gap:24px">${kv('Times you were targeted', s.targeted) + kv('Times you were robbed', s.robbed) + kv('Times you went back to zero CC', s.zero) + kv('Times in Stasis', s.stasis) + kv('Attacks you made', s.attacksMade) + kv('Successful thefts', s.thefts) + kv('Energy Shields used', s.shields) + kv('Reflectors used', s.reflectors)}</div></div>
+  <button class="btn hot big" data-a="backAwards">← BACK TO THE AWARDS</button></div></div>`;
 }
 
 // ---------- countdown ----------
@@ -422,8 +444,8 @@ const A = {
   async saveQuit() { const r = await tp('/api/t/pause'); if (r.error) { toast(r.error); return; } S.ses.parked = true; saveSes(); S.ses = null; closeEs(); S.view = null; S.screen = 'landing'; S.msg = 'Game saved. Press “Resume my game” when you’re ready to carry on.'; render(); },
   async resumeNow() { await doAndToast(tp('/api/t/resume')); },
   moreHist() { S.histLimit += 250; render(); },
-  awPick(el) { const k = el.dataset.k, a = S.awardPick; const i = a.indexOf(k); if (i >= 0) a.splice(i, 1); else if (a.length < 3) a.push(k); render(); },
-  async awGo() { S.msg = ''; const r = await tp('/api/t/awards', { chosen: S.awardPick }); if (r.error) { S.msg = r.error; render(); } },
+  async awGo() { S.msg = ''; const r = await tp('/api/t/awards', {}); if (r.error) { S.msg = r.error; render(); } },
+  showRank() { S.apage = 'rank'; render(); }, showSummary() { S.apage = 'summary'; render(); }, backAwards() { S.apage = 'main'; render(); },
   async newGame() { try { await tp('/api/t/finish'); } catch (e) {} closeEs(); S.ses = null; saveSes(); S.view = null; S.screen = 'landing'; S.awardPick = []; S.msg = ''; render(); },
   // student board
   cell(el) { const i = +el.dataset.i; if (!S.board) return;

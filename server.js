@@ -138,7 +138,7 @@ async function api(req, res, url){
       case '/api/t/target': return reply(res, g, E.chooseTarget(g, b.pid));
       case '/api/t/proceed': return reply(res, g, E.forceProceed(g));
       case '/api/t/end': return reply(res, g, E.endGame(g, b.choice));
-      case '/api/t/awards': return reply(res, g, E.computeAwards(g, b.chosen));
+      case '/api/t/awards': return reply(res, g, E.computeAwards(g));
       case '/api/t/skipcalc': return reply(res, g, E.skipCalcs(g));
       case '/api/t/finish':
         g.ended = true;

@@ -6,14 +6,14 @@ const SPECIAL = { s1:'Starship Heist', s2:'Nova Blast', s3:'Supply Drop', s4:'Qu
 const CASH = { c5000:5000, c3000:3000, c1000:1000, c200:200 };
 const DEFAULT_QTY = { c5000:1, c3000:2, c1000:10, c200:25, s1:1, s2:1, s3:1, s4:1, s5:1, s6:1, s7:1, s8:1, s9:1, s10:1, s11:1 };
 const AWARDS = {
-  thief:   { title:'Master Thief',       m: s => s.stolen,    sec: s => s.stolenCount, text: v => fmt(v)+' CC stolen' },
-  wanted:  { title:'Most Wanted',        m: s => s.targeted,  sec: s => s.lost,        text: v => v+(v===1?' time':' times')+' targeted' },
-  comeback:{ title:'Comeback Champion',  m: s => s.comeback,  sec: s => s.maxCash,     text: v => fmt(v)+' CC rebuilt after hitting zero' },
-  roller:  { title:'High Roller',        m: s => s.maxCash,   sec: s => s.collected,   text: v => fmt(v)+' CC in hand at once' },
-  spender: { title:'Big Spender',        m: s => s.lost,      sec: s => s.targeted,    text: v => fmt(v)+' CC lost' },
-  finder:  { title:'Fortune Finder',     m: s => s.collected, sec: s => s.maxCash,     text: v => fmt(v)+' CC collected from squares' },
-  double:  { title:'Double Trouble',     m: s => s.hyper,     sec: s => s.maxCash,     text: v => fmt(v)+' CC gained from Hyperdrive' },
-  survivor:{ title:'Black Hole Survivor',m: s => s.bhRetained,sec: s => s.maxCash,     text: v => fmt(v)+' CC kept after Black Holes' }
+  thief:   { crit:'Most credits stolen from other players', title:'Master Thief',       m: s => s.stolen,    sec: s => s.stolenCount, text: v => fmt(v)+' CC stolen' },
+  wanted:  { crit:'Targeted by attacks more than anyone else', title:'Most Wanted',        m: s => s.targeted,  sec: s => s.lost,        text: v => v+(v===1?' time':' times')+' targeted' },
+  comeback:{ crit:'Greatest recovery after hitting zero current credits', title:'Comeback Champion',  m: s => s.comeback,  sec: s => s.maxCash,     text: v => fmt(v)+' CC rebuilt after hitting zero' },
+  roller:  { crit:'Highest single current-credits balance reached', title:'High Roller',        m: s => s.maxCash,   sec: s => s.collected,   text: v => fmt(v)+' CC in hand at once' },
+  spender: { crit:'Most credits lost to attacks and negative events', title:'Big Spender',        m: s => s.lost,      sec: s => s.targeted,    text: v => fmt(v)+' CC lost' },
+  finder:  { crit:'Most credits collected from credit squares', title:'Fortune Finder',     m: s => s.collected, sec: s => s.maxCash,     text: v => fmt(v)+' CC collected from squares' },
+  double:  { crit:'Greatest total gain from Hyperdrive Boosts', title:'Double Trouble',     m: s => s.hyper,     sec: s => s.maxCash,     text: v => fmt(v)+' CC gained from Hyperdrive' },
+  survivor:{ crit:'Most credits kept after Black Hole contributions', title:'Black Hole Survivor',m: s => s.bhRetained,sec: s => s.maxCash,     text: v => fmt(v)+' CC kept after Black Holes' }
 };
 function fmt(n){ return Number(n).toLocaleString('en-AU'); }
 const LABEL = i => 'ABCDEFG'[i%7] + (Math.floor(i/7)+1);
@@ -55,7 +55,7 @@ function createGame(pin, opts){
 function newPlayer(name){
   return { id: uid(), name, token: uid(), board: Array(49).fill(null), locked:false, auto:0, cash:0, bank:0, shield:0, reflector:0,
     stasisLeft:0, stasisUsed:false, tasks:[], notices:[], conn:0, connected:false,
-    stats:{ stolen:0, stolenCount:0, targeted:0, lost:0, collected:0, hyper:0, maxCash:0, comeback:0, hadCash:false, zeroed:false, peak:0, bhRetained:0 } };
+    stats:{ supplyIn:0, bhGain:0, swapGain:0, swapLoss:0, lostHeist:0, lostNova:0, lostMeteor:0, lostBH:0, bankedTotal:0, attacksMade:0, robbed:0, zeroCount:0, stasis:0, shieldsUsed:0, reflectorsUsed:0, stolen:0, stolenCount:0, targeted:0, lost:0, collected:0, hyper:0, maxCash:0, comeback:0, hadCash:false, zeroed:false, peak:0, bhRetained:0 } };
 }
 
 function joinPlayer(g, rawName){
@@ -137,7 +137,8 @@ function addHist(g, kind, text, amt, coord, fx){
 }
 function note(p, text){ p.notices.push({ id: uid(), text }); if (p.notices.length > 8) p.notices.shift(); }
 function setCash(p, v){
-  const s = p.stats; p.cash = v;
+  const s = p.stats, prev = p.cash; p.cash = v;
+  if (v === 0 && prev > 0) s.zeroCount++;
   if (v > s.maxCash) s.maxCash = v;
   if (v > 0) s.hadCash = true;
   if (s.zeroed) { if (v > s.peak) s.peak = v; s.comeback = Math.max(s.comeback, s.peak); }
@@ -189,7 +190,9 @@ function pickCoordinate(g, idx){
     if (CASH[t]) {
       p.stats.collected += CASH[t]; gain(g, p, CASH[t]);
       addHist(g, 'gain', p.name + ' collected ' + fmt(CASH[t]) + ' CC', '+' + fmt(CASH[t]));
-    } else acts.push({ pid: p.id, type: t });
+    } else if (t === 's6') { p.shield++; note(p, 'You collected an Energy Shield. Keep it secret!'); }   // protection is in hand straight away,
+    else if (t === 's7') { p.reflector++; note(p, 'You collected a Reflector. Keep it secret!'); } // before any attack this turn
+    else acts.push({ pid: p.id, type: t });
   }
   g.acts = shuffle(acts);
   if (g.lastFlag) g.lastFlag = 'picked';
@@ -243,7 +246,7 @@ function doAct(g, p, t){
     case 's6': p.shield++; note(p, 'You collected an Energy Shield. Keep it secret!'); return;
     case 's7': p.reflector++; note(p, 'You collected a Reflector. Keep it secret!'); return;
     case 's8': case 's9': case 's10':
-      // Cash-changing actions wait until that student has finished their calculations.
+      // Credit-changing actions wait until that student has finished their calculations.
       if (gate(g, [p.id], { type: 'act', pid: p.id, t })) return 'wait';
       return doCash(g, p, t);
     case 's11':
@@ -253,22 +256,22 @@ function doAct(g, p, t){
 }
 function doCash(g, p, t){
   if (t === 's8') {
-    const c = p.cash; p.stats.lost += c; setCash(p, 0);
-    addHist(g, 'meteor', p.name + ' was hit by a Meteor Strike' + (c ? ' and lost ' + fmt(c) + ' CC' : ' (no cash to lose)'), c ? '−' + fmt(c) : '', undefined, { t: 'meteor', who: p.name, amt: c });
+    const c = p.cash; p.stats.lost += c; p.stats.lostMeteor += c; setCash(p, 0);
+    addHist(g, 'meteor', p.name + ' was hit by a Meteor Strike' + (c ? ' and lost ' + fmt(c) + ' CC' : ' (no credits to lose)'), c ? '−' + fmt(c) : '', undefined, { t: 'meteor', who: p.name, amt: c });
   } else if (t === 's9') {
     const b = p.cash; setCash(p, b * 2); p.stats.hyper += b; addTask(g, p, 'mul', b, 2, b * 2);
-    addHist(g, 'hyper', p.name + '’s Hyperdrive Boost doubled their cash', b ? '+' + fmt(b) : '', undefined, { t: 'hyper', who: p.name, amt: b });
+    addHist(g, 'hyper', p.name + '’s Hyperdrive Boost doubled their credits', b ? '+' + fmt(b) : '', undefined, { t: 'hyper', who: p.name, amt: b });
   } else if (t === 's10') {
-    const c = p.cash; p.bank += c; setCash(p, 0);
+    const c = p.cash; p.bank += c; p.stats.bankedTotal += c; setCash(p, 0);
     addHist(g, 'vault', p.name + (c ? ' banked ' + fmt(c) + ' CC in the Galactic Vault' : ' visited the Galactic Vault with nothing to bank'), c ? fmt(c) : '', undefined, { t: 'vault', who: p.name, amt: c });
   } else if (t === 's11') {
     let n = 0; const donors = [];
     for (const q of players(g)) {
       if (q.id === p.id || q.cash < 100) continue;
-      const b = q.cash; setCash(q, b - 100); q.stats.lost += 100; q.stats.bhRetained += q.cash; addTask(g, q, 'sub', b, 100, b - 100); n++; donors.push(q.name);
+      const b = q.cash; setCash(q, b - 100); q.stats.lost += 100; q.stats.lostBH += 100; q.stats.bhRetained += q.cash; addTask(g, q, 'sub', b, 100, b - 100); n++; donors.push(q.name);
       addHist(g, 'loss', q.name + ' lost 100 CC to the Black Hole', '−100');
     }
-    if (n) gain(g, p, n * 100);
+    if (n) { p.stats.bhGain += n * 100; gain(g, p, n * 100); }
     addHist(g, 'blackhole', p.name + '’s Black Hole collected ' + fmt(n * 100) + ' CC from ' + n + (n === 1 ? ' player' : ' players'), n ? '+' + fmt(n * 100) : '', undefined, { t: 'bh', who: p.name, total: n * 100, donors });
   }
 }
@@ -279,11 +282,12 @@ function chooseTarget(g, tid){
   const actor = g.players[st.actor], target = g.players[tid];
   if (!actor || !target || !validTargets(g, actor, st.type).includes(tid)) return err('That student can’t be targeted.');
   if (st.type === 's3') {
+    target.stats.supplyIn += 1000;
     gain(g, target, 1000);
     addHist(g, 'supply', actor.name + ' sent a 1,000 CC Supply Drop to ' + target.name, '1,000', undefined, { t: 'supply', from: actor.name, to: target.name, amt: 1000 });
     g.step = null; runActs(g); return ok();
   }
-  target.stats.targeted++;
+  target.stats.targeted++; actor.stats.attacksMade++;
   addHist(g, 'attack', actor.name + ' targets ' + target.name + ' with ' + SPECIAL[st.type]);
   g.step = { kind: 'defence', type: st.type, attacker: actor.id, victim: tid, reflected: 0, id: uid(), deadline: deadline(g) };
   return ok();
@@ -296,13 +300,13 @@ function defend(g, pid, choice){
   const V = g.players[st.victim], A = g.players[st.attacker], name = SPECIAL[st.type];
   if (choice === 'shield') {
     if (V.shield < 1) return err('You don’t have an Energy Shield.');
-    V.shield--; addHist(g, 'shield', V.name + ' used an Energy Shield. ' + A.name + '’s ' + name + ' was blocked.', '', undefined, { t: 'shield', who: V.name, attacker: A.name, atk: name });
+    V.shield--; V.stats.shieldsUsed++; addHist(g, 'shield', V.name + ' used an Energy Shield. ' + A.name + '’s ' + name + ' was blocked.', '', undefined, { t: 'shield', who: V.name, attacker: A.name, atk: name });
     g.step = null; runActs(g); return ok();
   }
   if (choice === 'reflect') {
     if (st.type === 's4') return err('A Reflector can’t be used against Quantum Swap.');
     if (V.reflector < 1) return err('You don’t have a Reflector.');
-    V.reflector--; addHist(g, 'reflect', V.name + ' used a Reflector. ' + A.name + '’s ' + name + ' bounced back!', '', undefined, { t: 'reflect', who: V.name, attacker: A.name, atk: name });
+    V.reflector--; V.stats.reflectorsUsed++; addHist(g, 'reflect', V.name + ' used a Reflector. ' + A.name + '’s ' + name + ' bounced back!', '', undefined, { t: 'reflect', who: V.name, attacker: A.name, atk: name });
     st.attacker = V.id; st.victim = A.id; st.reflected++; st.id = uid(); st.deadline = deadline(g);
     return ok();
   }
@@ -322,16 +326,17 @@ function applyAttack(g){
   if (gate(g, [st.attacker, st.victim], { type: 'attack', st })) return ok();
   const A = g.players[st.attacker], V = g.players[st.victim];
   if (st.type === 's1') {
-    const amt = V.cash; setCash(V, 0); V.stats.lost += amt;
+    const amt = V.cash; setCash(V, 0); V.stats.lost += amt; V.stats.lostHeist += amt; if (amt) V.stats.robbed++;
     if (amt) { const b = A.cash; setCash(A, b + amt); A.stats.stolen += amt; A.stats.stolenCount++; addTask(g, A, 'add', b, amt, b + amt); }
-    addHist(g, 'heist', amt ? A.name + ' stole ' + fmt(amt) + ' CC from ' + V.name : A.name + '’s Starship Heist found ' + V.name + ' with no cash', amt ? fmt(amt) : '', undefined, { t: 'heist', thief: A.name, victim: V.name, amt });
+    addHist(g, 'heist', amt ? A.name + ' stole ' + fmt(amt) + ' CC from ' + V.name : A.name + '’s Starship Heist found ' + V.name + ' with no credits', amt ? fmt(amt) : '', undefined, { t: 'heist', thief: A.name, victim: V.name, amt });
   } else if (st.type === 's2') {
-    const amt = V.cash; V.stats.lost += amt; setCash(V, 0); V.stasisLeft = 3; V.stasisUsed = true;
+    const amt = V.cash; V.stats.lost += amt; V.stats.lostNova += amt; V.stats.stasis++; setCash(V, 0); V.stasisLeft = 3; V.stasisUsed = true;
     addHist(g, 'stasis', V.name + ' was hit by ' + A.name + '’s Nova Blast' + (amt ? ', lost ' + fmt(amt) + ' CC and' : '') + ' enters Stasis for 3 selections', amt ? '−' + fmt(amt) : '', undefined, { t: 'nova', victim: V.name, attacker: A.name });
   } else if (st.type === 's4') {
     const a = A.cash, b = V.cash; setCash(A, b); setCash(V, a);
     A.stats.lost += Math.max(0, a - b); V.stats.lost += Math.max(0, b - a);
-    addHist(g, 'swap', A.name + ' swapped current cash with ' + V.name + ': ' + A.name + ' now has ' + fmt(b) + ' CC, ' + V.name + ' now has ' + fmt(a) + ' CC', fmt(a) + ' ↔ ' + fmt(b), undefined, { t: 'swap', a: A.name, b: V.name, av: a, bv: b });
+    A.stats.swapLoss += Math.max(0, a - b); V.stats.swapLoss += Math.max(0, b - a); A.stats.swapGain += Math.max(0, b - a); V.stats.swapGain += Math.max(0, a - b);
+    addHist(g, 'swap', A.name + ' swapped current credits with ' + V.name + ': ' + A.name + ' now has ' + fmt(b) + ' CC, ' + V.name + ' now has ' + fmt(a) + ' CC', fmt(a) + ' ↔ ' + fmt(b), undefined, { t: 'swap', a: A.name, b: V.name, av: a, bv: b });
   }
   g.step = null; runActs(g); return ok();
 }
@@ -365,20 +370,38 @@ function pickWinner(cands, m, sec){
   const top = best.filter(p => m(p.stats, p) === m(best[0].stats, best[0]) && sec(p.stats, p) === sec(best[0].stats, best[0]));
   return top[Math.floor(Math.random() * top.length)];
 }
-function computeAwards(g, chosen){
+function computeAwards(g){
   if (g.phase !== 'awards') return err('Not at the awards yet.');
-  chosen = (chosen || []).filter((k, i, a) => AWARDS[k] && a.indexOf(k) === i).slice(0, 3);
-  if (chosen.length !== 3 && players(g).length >= 4) return err('Choose exactly three awards.');
-  const results = []; const won = new Set(); const all = players(g);
-  const champ = pickWinner(all, (s, p) => totalOf(p), (s, p) => p.bank);
-  if (champ) { won.add(champ.id); results.push({ id: 'champion', title: 'Galactic Champion', name: champ.name, detail: fmt(totalOf(champ)) + ' CC total wealth' }); }
-  for (const k of chosen) {
+  if (g.awards) return ok();
+  const results = [], won = new Set(), all = players(g);
+  const champ = pickWinner(all, (st, p) => totalOf(p), (st, p) => p.bank);
+  if (champ) { won.add(champ.id); results.push({ id: 'champion', title: 'Galactic Champion', crit: 'Highest total wealth (current credits + banked credits)', name: champ.name, detail: fmt(totalOf(champ)) + ' CC total wealth' }); }
+  // Three more awards are drawn at random. Nobody wins twice; an award nobody earned is skipped.
+  let n = 0;
+  for (const k of shuffle(Object.keys(AWARDS))) {
+    if (n >= 3) break;
     const cands = all.filter(p => !won.has(p.id)); if (!cands.length) break;
     const d = AWARDS[k], w = pickWinner(cands, d.m, d.sec);
-    won.add(w.id); results.push({ id: k, title: d.title, name: w.name, detail: d.text(d.m(w.stats)) });
+    if (d.m(w.stats, w) <= 0) continue;
+    won.add(w.id); n++;
+    results.push({ id: k, title: d.title, crit: d.crit, name: w.name, detail: d.text(d.m(w.stats, w)) });
   }
-  g.awards = { chosen, results };
+  g.awards = { results };
   return ok();
+}
+function rankings(g){
+  const rows = players(g).map(p => ({ name: p.name, cash: p.cash, bank: p.bank, total: totalOf(p) }))
+    .sort((a, b) => b.total - a.total || b.bank - a.bank || a.name.localeCompare(b.name));
+  let r = 0; rows.forEach((x, i) => { if (i === 0 || x.total !== rows[i - 1].total) r = i + 1; x.rank = r; });
+  return rows;
+}
+function summaryOf(p){
+  const s = p.stats, lostTotal = s.lostHeist + s.lostNova + s.lostMeteor + s.lostBH + s.swapLoss;
+  const gainedTotal = s.collected + s.stolen + s.supplyIn + s.hyper + s.bhGain + s.swapGain;
+  return { gained: { total: gainedTotal, collected: s.collected, stolen: s.stolen, supply: s.supplyIn, hyper: s.hyper, blackhole: s.bhGain, swap: s.swapGain },
+    banked: s.bankedTotal, lost: { total: lostTotal, heist: s.lostHeist, nova: s.lostNova, meteor: s.lostMeteor, blackhole: s.lostBH, swap: s.swapLoss },
+    targeted: s.targeted, attacksMade: s.attacksMade, robbed: s.robbed, thefts: s.stolenCount, zero: s.zeroCount, stasis: s.stasis, shields: s.shieldsUsed, reflectors: s.reflectorsUsed, peak: s.maxCash, comeback: s.comeback,
+    final: { cash: p.cash, bank: p.bank, total: totalOf(p) } };
 }
 
 // ---------- maths ----------
@@ -443,6 +466,7 @@ function teacherView(g){
   v.priority = g.queue.length ? names(g, [g.queue[0]])[0] : '';
   v.lastPicked = g.lastFlag === 'picked';
   v.ready = !g.step && !g.acts.length;
+  if (g.awards) v.rankings = rankings(g);
   v.histTotal = g.hist.length;
   return v;
 }
@@ -463,6 +487,7 @@ function studentView(g, p){
   v.waitingOnMe = !!(st && st.kind === 'wait' && st.ids.includes(p.id));
   v.actor = st && st.kind === 'target' && st.actor === p.id ? { type: SPECIAL[st.type] } : null;
   v.notices = p.notices.slice(-4);
+  if (g.phase === 'awards') v.summary = summaryOf(p);
   return v;
 }
 

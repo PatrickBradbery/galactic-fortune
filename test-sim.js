@@ -43,7 +43,7 @@ function sse(q,onView){const req=http.get(`http://localhost:${PORT}/api/events?$
  await sleep(600);
  let g=await post('/api/t/end',{pin,token,choice:'awards'});
  await sleep(300);tv=lastTv;
- const aw=await post('/api/t/awards',{pin,token,chosen:['thief','wanted','finder']});
+ const aw=await post('/api/t/awards',{pin,token});
  await sleep(500);tv=lastTv;
  const final=bots.map(b=>b.view);
  console.log('picks',picks,'defences',defences,'tasks',tasks,'wrongAnswers',wrong,'reveals',reveals);

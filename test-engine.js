@@ -33,11 +33,11 @@ t('black hole + supply + nav queue',()=>{const {g,ids,P}=mk(4);P[1].cash=250;P[2
 t('nav override FIFO and stasis blocks queue',()=>{const {g,ids,P}=mk(3);rig(g,ids,3,['s5','s5','c200']);E.pickCoordinate(g,3);assert.equal(g.queue.length,2);const first=g.queue[0];E.pickCoordinate(g,4);assert.equal(g.queue.length,1);assert.notEqual(g.queue[0],first);});
 t('vault, meteor, hyperdrive',()=>{const {g,ids,P}=mk(3,{maths:true});P[0].cash=700;P[1].cash=900;P[2].cash=300;rig(g,ids,2,['s10','s8','s9']);E.pickCoordinate(g,2);assert.equal(P[0].bank,700);assert.equal(P[0].cash,0);assert.equal(P[1].cash,0);assert.equal(P[2].cash,600);
  const tk=E.studentView(g,P[2]).task;assert.equal(tk.op,'mul');});
-t('views hide others balances; teacher view has no cash',()=>{const {g,ids,P}=mk(3);P[1].cash=777;P[1].bank=555;E.startGame(g);const tv=JSON.stringify(E.teacherView(g));assert(!/cash|bank|shield|reflector|777|555/i.test(tv.replace(/Energy Shield|Reflector/g,'')));
- const sv=JSON.stringify(E.studentView(g,P[0]));assert(!sv.includes('777')&&!sv.includes('555'));});
+t('views hide others balances; teacher view has no cash',()=>{const {g,ids,P}=mk(3);P[1].cash=777;P[1].bank=555;E.startGame(g);const strip=x=>JSON.stringify(x).replace(/"[0-9a-f]{16}"/g,'"id"');const tv=strip(E.teacherView(g));assert(!/cash|bank|shield|reflector|777|555/i.test(tv.replace(/Energy Shield|Reflector/g,'')));
+ const sv=strip(E.studentView(g,P[0]));assert(!sv.includes('777')&&!sv.includes('555'));});
 t('end: last selection flow + awards unique winners',()=>{const {g,ids,P}=mk(6);rig(g,ids,0,[]);E.pickCoordinate(g,0);assert(E.endGame(g,'last').ok);E.pickCoordinate(g,1);assert(g.finishing);assert(E.pickCoordinate(g,2).error);
  assert(E.endGame(g,'awards').ok);P.forEach((p,i)=>{p.cash=i*100;p.stats.lost=i;p.stats.targeted=i;p.stats.collected=i*7;});
- assert(E.computeAwards(g,['thief','wanted']).error);assert.ok(E.computeAwards(g,['wanted','spender','finder']).ok);const r=g.awards.results;assert.equal(r.length,4);assert.equal(new Set(r.map(x=>x.name)).size,4);assert.equal(r[0].name,'P5 X.');});
+ assert.ok(E.computeAwards(g).ok);const r=g.awards.results;assert.equal(r.length,4);assert.equal(new Set(r.map(x=>x.name)).size,4);assert.equal(r[0].name,'P5 X.');});
 t('all 49 picked -> awards automatically',()=>{const {g,ids}=mk(2);rig(g,ids,0,[]);for(let i=0;i<49;i++){const r=E.pickCoordinate(g,i);assert(r.ok,r.error);}assert.equal(g.phase,'awards');});
 t('defence timeout',()=>{const {g,ids,P}=mk(2);rig(g,ids,0,['s1','c200']);P[1].cash=300;E.pickCoordinate(g,0);E.chooseTarget(g,ids[1]);const id=g.step.id;assert(E.defenceTimeout(g,'bad').error);assert(E.defenceTimeout(g,id).ok);assert.equal(P[0].cash,500);});
 
@@ -70,4 +70,18 @@ t('losses and gains merge in order; worked answer lists each step',()=>{const {g
  E.pickCoordinate(g,0);settle(g);settle(g);const tk=E.studentView(g,P[1]).task;assert.equal(tk,null,'all settled');
  P[1].board[1]='c1000';P[2].board[1]='c200';E.pickCoordinate(g,1);E.pickCoordinate(g,2);const k=g.players[ids[1]];assert.equal(k.tasks.length,1);assert(k.tasks[0].expr.includes('+'),k.tasks[0].expr);
  E.calcAnswer(g,k,'1');E.calcAnswer(g,k,'2');const v=E.studentView(g,k).task;assert(v.reveal&&v.work.length>=3&&v.work[v.work.length-1].startsWith('New balance'));});
+t('shield and reflector are in hand before any attack in the same selection',()=>{for(let rep=0;rep<30;rep++){const {g,ids,P}=mk(3);rig(g,ids,4,['s1','s7','s6']);E.pickCoordinate(g,4);
+ assert.equal(P[1].reflector,1,'reflector collected immediately');assert.equal(P[2].shield,1);P[1].cash=700;E.chooseTarget(g,ids[1]);
+ assert.equal(E.studentView(g,P[1]).defence.canReflect,true);E.defend(g,ids[1],'reflect');assert.equal(g.step.victim,ids[0]);E.defend(g,ids[0],'accept');assert.equal(P[1].cash,700+0,'reflected: attacker was robbed instead');}});
+t('collecting a shield is still private',()=>{const {g,ids,P}=mk(2);rig(g,ids,4,['s6','c200']);E.pickCoordinate(g,4);assert(!g.hist.some(h=>/shield/i.test(h.x)&&h.k!=='shield'));assert(!JSON.stringify(E.teacherView(g)).includes('"shield":1'));});
+t('awards are random, unique, have criteria; rankings and summaries work',()=>{const {g,ids,P}=mk(8);rig(g,ids,0,[]);for(let i=0;i<4;i++)E.pickCoordinate(g,i);E.endGame(g,'awards');
+ P.forEach((p,i)=>{p.cash=i*300;p.bank=i*100;p.stats.stolen=i;p.stats.targeted=i;p.stats.lost=i;p.stats.hyper=i;p.stats.bhRetained=i;p.stats.comeback=i;});
+ const seen=new Set();for(let rep=0;rep<20;rep++){g.awards=null;assert(E.computeAwards(g).ok);const r=g.awards.results;assert.equal(r.length,4);assert.equal(new Set(r.map(x=>x.name)).size,4);assert(r.every(x=>x.crit&&x.detail));r.slice(1).forEach(x=>seen.add(x.id));}
+ assert(seen.size>=6,'different awards get drawn: '+[...seen]);
+ const rk=E.teacherView(g).rankings;assert.equal(rk[0].name,P[7].name);assert.equal(rk[0].total,7*300+7*100);assert.equal(rk[0].rank,1);assert(rk.every(x=>x.total===x.cash+x.bank));
+ const sm=E.studentView(g,P[3]).summary;assert.equal(sm.final.total,3*300+3*100);assert(sm.gained.total>=0&&sm.lost.total>=0);assert.equal(E.studentView(g,P[3]).summary.zero,0);});
+t('summary tracks gains, losses, zero count, banked',()=>{const {g,ids,P}=mk(3);E.startGame(g);P.forEach(p=>p.board=Array(49).fill('c200'));P[0].board[0]='s1';P[1].board[0]='c1000';P[2].board[0]='s10';P[1].board[1]='s10';P[0].board[1]='c200';P[2].board[1]='c200';
+ E.pickCoordinate(g,0);E.chooseTarget(g,ids[1]);E.defend(g,ids[1],'accept');E.pickCoordinate(g,1);
+ const a=E.studentView(g,P[0]),b=P[1].stats;E.endGame(g,'awards');const s0=E.studentView(g,P[0]).summary,s1=E.studentView(g,P[1]).summary;
+ assert.equal(s0.gained.stolen,1000);assert.equal(s0.attacksMade,1);assert.equal(s1.lost.heist,1000);assert.equal(s1.robbed,1);assert.equal(s1.targeted,1);assert.equal(s1.zero>=1,true);assert.equal(s1.banked,0);});
 console.log(pass,'passed');

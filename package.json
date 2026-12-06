@@ -1,6 +1,6 @@
 {
   "name": "galactic-fortune",
-  "version": "1.3.2",
+  "version": "1.4.1",
   "description": "Galactic Fortune: classroom maths strategy game",
   "main": "server.js",
   "scripts": {

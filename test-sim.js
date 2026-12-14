@@ -1,6 +1,6 @@
 // Full-game simulation: real server, real HTTP/SSE, bot teacher + bot students.
 const http=require('http'),{spawn}=require('child_process');
-const PORT=4567,N=+process.argv[2]||12;
+const PORT=4567,N=+process.argv[2]||12,Z=+process.env.SIZE||7,NN=Z*Z;
 const srv=spawn('node',['server.js'],{env:{...process.env,PORT,DATA_FILE:'/tmp/gf-test.json'},stdio:['ignore','pipe','inherit']});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const post=async(p,b)=>{const r=await fetch(`http://localhost:${PORT}${p}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});return r.json();};
@@ -8,7 +8,7 @@ function sse(q,onView){const req=http.get(`http://localhost:${PORT}/api/events?$
 (async()=>{
  await sleep(700);
  const names=Array.from({length:N},(_,i)=>`Kid${String.fromCharCode(65+i)} ${String.fromCharCode(65+(i*3)%26)}.`);
- const c=await post('/api/create',{mode:'list',names,settings:{timer:5,attempts:2}});
+ const c=await post('/api/create',{mode:'list',names,settings:{timer:5,attempts:2,size:Z}});
  const pin=c.pin,token=c.token; console.log('PIN',pin);
  const info=await (await fetch(`http://localhost:${PORT}/api/info?pin=${pin}`)).json(); if(info.names.length!==N) throw new Error('roster');
  const bots=[];let defences=0,tasks=0,wrong=0,reveals=0,errors=[];
@@ -36,7 +36,7 @@ function sse(q,onView){const req=http.get(`http://localhost:${PORT}/api/events?$
   if(v.paused)continue;
   if(v.step&&v.step.kind==='target'){const tg=v.step.targets[Math.floor(Math.random()*v.step.targets.length)];const r=await post('/api/t/target',{pin,token,pid:tg.pid});if(r.error)errors.push('target:'+r.error);tv=null;continue;}
   if(v.step){continue;}
-  if(!v.step&&v.ready){const free=[...Array(49).keys()].filter(i=>!v.picked.includes(i));if(!free.length)continue;
+  if(!v.step&&v.ready){const free=[...Array(NN).keys()].filter(i=>!v.picked.includes(i));if(!free.length)continue;
    if(picks===(+process.env.LASTAT||30)&&!v.lastFlag){await post('/api/t/end',{pin,token,choice:'last'});}
    const i=free[Math.floor(Math.random()*free.length)];const r=await post('/api/t/pick',{pin,token,idx:i});if(r.error)errors.push('pick:'+r.error);else picks++;tv=null;}
  }

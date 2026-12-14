@@ -6,11 +6,12 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const layer = document.createElement('div'); layer.id = 'fx'; document.body.appendChild(layer);
 const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 const rnd = Math.random, W = () => window.innerWidth, H = () => window.innerHeight;
-let queue = [], busy = false, gen = 0;
+let queue = [], busy = false, gen = 0, idleCb = null;
+const K = 1.35;   // every effect runs 35% longer than the original timings
 
 function node(html, css, cls) { const d = document.createElement('div'); d.className = cls || 'fxabs'; if (css) d.style.cssText = css; if (html != null) d.innerHTML = html; layer.appendChild(d); return d; }
-function an(n, frames, o) { try { return n.animate(frames, Object.assign({ fill: 'both', easing: 'ease-out' }, o)); } catch (e) { return null; } }
-function later(fn, ms) { const g = gen; setTimeout(() => { if (g === gen) try { fn(); } catch (e) {} }, ms); }
+function an(n, frames, o) { o = Object.assign({ fill: 'both', easing: 'ease-out' }, o); if (o.delay) o.delay *= K; if (o.duration) o.duration *= K; try { return n.animate(frames, o); } catch (e) { return null; } }
+function later(fn, ms) { const g = gen; setTimeout(() => { if (g === gen) try { fn(); } catch (e) {} }, ms * K); }
 // fade a node in at `at` ms and out after `dur` ms
 function show(n, at, dur, from) {
   an(n, [{ opacity: 0, transform: (from || 'translateY(18px) scale(.9)') }, { opacity: 1, transform: 'none', offset: Math.min(.3, 350 / dur) }, { opacity: 1, transform: 'none', offset: 1 - Math.min(.25, 300 / dur) }, { opacity: 0, transform: 'none' }], { delay: at, duration: dur, easing: 'linear' });
@@ -65,11 +66,12 @@ const E = {
       an(c, [{ transform: 'translate(' + x + 'px,' + (h * .78) + 'px) scale(1)', opacity: 0 }, { opacity: 1, offset: .15 }, { transform: 'translate(' + sx + 'px,' + (sy + 70) + 'px) scale(.2)', opacity: 0 }], { delay: 1250 + i * 75, duration: 600, easing: 'ease-in' }); }
     title('STARSHIP HEIST', f.amt > 0 ? f.thief + ' steals ' + fmt(f.amt) + ' CC from ' + f.victim : f.thief + ' found ' + f.victim + ' with no credits', '#ffb92e', 300, 3700, 72); return T; },
   nova(f) { const T = 3600, w = W(), h = H(), cx = w / 2, cy = h * .46; flash(0, 600, '#fff');
-    const fr = node('', 'inset:0;box-shadow:inset 0 0 18vmin 6vmin rgba(130,215,255,.85),inset 0 0 40vmin 10vmin rgba(60,140,255,.35);background:radial-gradient(circle,transparent 45%,rgba(150,225,255,.25))'); an(fr, [{ opacity: 0 }, { opacity: 1, offset: .35 }, { opacity: 1, offset: .85 }, { opacity: 0 }], { delay: 300, duration: T - 300, easing: 'linear' });
+    const frozen = f.frozen !== false;
+    const fr = !frozen ? null : node('', 'inset:0;box-shadow:inset 0 0 18vmin 6vmin rgba(130,215,255,.85),inset 0 0 40vmin 10vmin rgba(60,140,255,.35);background:radial-gradient(circle,transparent 45%,rgba(150,225,255,.25))'); if (fr) an(fr, [{ opacity: 0 }, { opacity: 1, offset: .35 }, { opacity: 1, offset: .85 }, { opacity: 0 }], { delay: 300, duration: T - 300, easing: 'linear' });
     for (let i = 0; i < 3; i++) ring(cx, cy, Math.min(w, h) * 1.1, i % 2 ? '#ffd25e' : '#ff8a4d', 100 + i * 220, 1100);
     const st = node('<svg viewBox="-100 -100 200 200" width="100%" height="100%"><g stroke="#fff3b0" stroke-width="7" stroke-linecap="round"><path d="M0-95V95M-95 0H95M-67-67 67 67M-67 67 67-67"/></g><circle r="28" fill="#fff"/></svg>', 'left:' + (cx - 160) + 'px;top:' + (cy - 160) + 'px;width:320px;height:320px;filter:drop-shadow(0 0 40px #ff8a4d)'); an(st, [{ transform: 'scale(0) rotate(0)', opacity: 1 }, { transform: 'scale(1.6) rotate(90deg)', opacity: 1, offset: .35 }, { transform: 'scale(2.4) rotate(140deg)', opacity: 0 }], { duration: 1200 });
-    for (let i = 0; i < 18; i++) { const f2 = node('<svg viewBox="-10 -10 20 20" width="100%" height="100%"><path d="M0-9V9M-8-4.5 8 4.5M-8 4.5 8-4.5" stroke="#d8f3ff" stroke-width="1.6" stroke-linecap="round"/></svg>', 'left:' + (rnd() * w) + 'px;top:-40px;width:' + (24 + rnd() * 30) + 'px;height:' + (24 + rnd() * 30) + 'px'); an(f2, [{ transform: 'translateY(0) rotate(0)', opacity: 0 }, { opacity: .9, offset: .2 }, { transform: 'translateY(' + (h + 80) + 'px) rotate(' + (rnd() * 360) + 'deg)', opacity: .3 }], { delay: 700 + rnd() * 1200, duration: 2200 + rnd() * 600, easing: 'linear' }); }
-    title('NOVA BLAST', f.victim + ' ENTERS STASIS · hit by ' + f.attacker, '#7fd1ff', 500, 2900, 72); return T; },
+    for (let i = 0; i < (frozen ? 18 : 0); i++) { const f2 = node('<svg viewBox="-10 -10 20 20" width="100%" height="100%"><path d="M0-9V9M-8-4.5 8 4.5M-8 4.5 8-4.5" stroke="#d8f3ff" stroke-width="1.6" stroke-linecap="round"/></svg>', 'left:' + (rnd() * w) + 'px;top:-40px;width:' + (24 + rnd() * 30) + 'px;height:' + (24 + rnd() * 30) + 'px'); an(f2, [{ transform: 'translateY(0) rotate(0)', opacity: 0 }, { opacity: .9, offset: .2 }, { transform: 'translateY(' + (h + 80) + 'px) rotate(' + (rnd() * 360) + 'deg)', opacity: .3 }], { delay: 700 + rnd() * 1200, duration: 2200 + rnd() * 600, easing: 'linear' }); }
+    title('NOVA BLAST', frozen ? f.victim + ' ENTERS STASIS · hit by ' + f.attacker : f.victim + ' loses their credits · Stasis already used', frozen ? '#7fd1ff' : '#ffb27a', 500, 2900, 72); return T; },
   swap(f) { const T = 3800, w = W(), h = H(), cy = h * .46, R = Math.min(w, h) * .14; dim(T, .5);
     const orb = (col, name, amt, x) => node('<b>' + esc(name) + '</b><span>' + fmt(amt) + ' CC</span>', 'left:' + (x - R) + 'px;top:' + (cy - R) + 'px;width:' + 2 * R + 'px;height:' + 2 * R + 'px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,' + col + ' 60%,#1a0f5c);box-shadow:0 0 50px ' + col + ';color:#fff;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:Orbitron,sans-serif;text-shadow:0 2px 6px #000;font-size:' + Math.max(12, R * .17) + 'px', 'fxabs');
     const xa = w * .22, xb = w * .78, a = orb('#38e1ff', f.a, f.av, xa), b = orb('#b58cff', f.b, f.bv, xb), dx = xb - xa;
@@ -111,15 +113,22 @@ const E = {
     const t = node('<span style="font-size:clamp(18px,3vw,40px);color:#fff;letter-spacing:.3em">GALACTIC CHAMPION</span><b style="font-size:clamp(40px,10vw,150px);background:linear-gradient(180deg,#fff3b0,#ffc83d 55%,#c88a10);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none;filter:drop-shadow(0 0 30px #ffb92e)">' + esc(f.name) + '</b>', 'top:30%', 'fxtxt'); show(t, 500, T - 900, 'scale(.4)'); return T; }
 };
 
+const skipBtn = document.createElement('button');
+skipBtn.textContent = 'SKIP ▶'; skipBtn.style.cssText = 'position:absolute;right:14px;bottom:14px;pointer-events:auto;display:none;font:700 14px Rajdhani,sans-serif;letter-spacing:.1em;color:#fff;background:rgba(16,26,71,.9);border:1px solid #5b7cff;border-radius:10px;padding:8px 14px;cursor:pointer;z-index:2';
+skipBtn.onclick = () => { gen++; layer.innerHTML = ''; layer.appendChild(skipBtn); busy = false; pump(); };
+layer.appendChild(skipBtn);
 function pump() {
-  if (busy || !queue.length) return;
-  busy = true; const f = queue.shift(), g = gen; let ms = 0;
+  if (busy) return;
+  if (!queue.length) { skipBtn.style.display = 'none'; if (idleCb) try { idleCb(); } catch (e) {} return; }
+  busy = true; skipBtn.style.display = 'block'; const f = queue.shift(), g = gen; let ms = 0;
   try { ms = (E[f.t] ? E[f.t](f) : 0) || 0; } catch (e) { ms = 0; }
-  setTimeout(() => { if (g !== gen) return; layer.innerHTML = ''; busy = false; pump(); }, ms + 150);
+  setTimeout(() => { if (g !== gen) return; layer.innerHTML = ''; layer.appendChild(skipBtn); busy = false; pump(); }, ms * K + 150);
 }
 window.GF_FX = {
   push(f) { if (reduce || !E[f.t]) return; if (queue.length >= 3) queue.shift(); queue.push(f); pump(); },
-  clear() { gen++; queue = []; busy = false; layer.innerHTML = ''; },
+  clear() { gen++; queue = []; busy = false; layer.innerHTML = ''; layer.appendChild(skipBtn); skipBtn.style.display = 'none'; },
+  busy() { return busy || queue.length > 0; },
+  onIdle(cb) { idleCb = cb; },
   types: Object.keys(E)
 };
 })();
